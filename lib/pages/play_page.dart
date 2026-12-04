@@ -17,6 +17,7 @@ import '../components/player/live_play_body.dart';
 import '../components/loading_view.dart';
 import '../components/empty_state.dart';
 import '../services/pip_manager.dart';
+import '../services/server_compat.dart';
 import '../main.dart';
 import '../components/player/player_bars.dart';
 
@@ -67,10 +68,15 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
   double _lastDuration = 0;
   bool _persistEnabled = true;
   bool _isPipActive = false;
+  int _castTrigger = 0;
+  bool _isCasting = false;
+  bool _danmakuEnabled = true;
 
   @override
   void initState() {
     super.initState();
+    _danmakuEnabled = AppSettingsManager.instance.danmakuEnabled;
+    AppSettingsManager.instance.danmakuEnabledNotifier.addListener(_onDanmakuChanged);
     WidgetsBinding.instance.addObserver(this);
     PipManager.instance.addListener(_onPipChanged);
     _isPipActive = PipManager.instance.isPipActive;
@@ -85,6 +91,7 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    AppSettingsManager.instance.danmakuEnabledNotifier.removeListener(_onDanmakuChanged);
     WidgetsBinding.instance.removeObserver(this);
     PipManager.instance.removeListener(_onPipChanged);
     _persistHistory(_lastCurrentTime, _lastDuration);
@@ -100,6 +107,28 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
     if (mounted && _isPipActive != active) {
       setState(() => _isPipActive = active);
     }
+  }
+
+  void _onDanmakuChanged() {
+    final next = AppSettingsManager.instance.danmakuEnabled;
+    if (mounted && _danmakuEnabled != next) {
+      setState(() => _danmakuEnabled = next);
+    }
+  }
+
+  bool get _canDanmaku => ServerCompat.instance.canDanmaku && _filmId.trim().isNotEmpty;
+
+  void _toggleDanmaku() {
+    if (!_canDanmaku) return;
+    final next = !AppSettingsManager.instance.danmakuEnabled;
+    AppSettingsManager.instance.setDanmakuEnabled(next);
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(next ? '已开启弹幕' : '已关闭弹幕'),
+        duration: const Duration(milliseconds: 1500),
+      ),
+    );
   }
 
   @override
@@ -368,6 +397,10 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
       rightInset: isFull ? math.max(viewPadding.right, AppTheme.safeEdge) : 0.0,
       hasPrev: _hasPrev(),
       hasNext: _hasNext(),
+      castTrigger: _castTrigger,
+      onCastStateChange: (casting) {
+        if (mounted && _isCasting != casting) setState(() => _isCasting = casting);
+      },
       onBack: () => _playerFull ? _setFullscreen(false) : Navigator.pop(context),
       onEnded: () {
         if (AppSettingsManager.instance.autoPlayNext && _hasNext()) _playNext();
@@ -490,7 +523,13 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
       relateLoading: _relateLoading,
       related: _related,
       onOpenRelated: _openRelated,
-      sourceName: '',
+      sourceName: _sourceName,
+      canDanmaku: _canDanmaku,
+      danmakuEnabled: _danmakuEnabled,
+      canCast: _playUrl.trim().isNotEmpty,
+      isCasting: _isCasting,
+      onToggleDanmaku: _toggleDanmaku,
+      onCast: () => setState(() => _castTrigger++),
     );
   }
 }

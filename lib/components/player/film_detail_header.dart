@@ -16,6 +16,12 @@ class FilmDetailHeader extends StatefulWidget {
   final String sourceName;
   final MovieDescriptor? descriptor;
   final double rightInset;
+  final bool canDanmaku;
+  final bool danmakuEnabled;
+  final bool canCast;
+  final bool isCasting;
+  final VoidCallback? onToggleDanmaku;
+  final VoidCallback? onCast;
 
   const FilmDetailHeader({
     super.key,
@@ -28,6 +34,12 @@ class FilmDetailHeader extends StatefulWidget {
     this.sourceName = '',
     this.descriptor,
     this.rightInset = 0,
+    this.canDanmaku = false,
+    this.danmakuEnabled = true,
+    this.canCast = false,
+    this.isCasting = false,
+    this.onToggleDanmaku,
+    this.onCast,
   });
 
   @override
@@ -85,31 +97,12 @@ class _FilmDetailHeaderState extends State<FilmDetailHeader> {
     return FormatUtil.cleanPlot(raw);
   }
 
-  String _briefMetaText() {
-    final parts = <String>[];
-    final year = widget.descriptor?.year.trim() ?? '';
-    if (year.isNotEmpty) parts.add(year);
-    final cat = (widget.descriptor?.classTag.isNotEmpty == true)
-        ? widget.descriptor!.classTag
-        : (widget.descriptor?.cName ?? '');
-    if (cat.trim().isNotEmpty) {
-      final firstCat = cat.trim().split(RegExp(r'[,/，\s]+'))[0].trim();
-      if (firstCat.isNotEmpty) parts.add(firstCat);
-    }
-    final rawArea = (widget.descriptor?.area.isNotEmpty == true)
-        ? widget.descriptor!.area
-        : (widget.descriptor?.language ?? '');
-    if (rawArea.trim().isNotEmpty) {
-      final firstArea = rawArea.trim().split(RegExp(r'[,/，\s]+'))[0].trim();
-      if (firstArea.isNotEmpty) parts.add(firstArea);
-    }
-    return parts.join(' · ');
-  }
-
   List<String> _metaTags() {
     final tags = <String>[];
     final year = widget.descriptor?.year.trim() ?? '';
     if (year.isNotEmpty) tags.add(year);
+    final area = widget.descriptor?.area.trim() ?? '';
+    if (area.isNotEmpty && !tags.contains(area)) tags.add(area);
     final cat = (widget.descriptor?.classTag.isNotEmpty == true)
         ? widget.descriptor!.classTag
         : (widget.descriptor?.cName ?? '');
@@ -119,10 +112,8 @@ class _FilmDetailHeaderState extends State<FilmDetailHeader> {
         if (p.isNotEmpty && !tags.contains(p) && tags.length < 5) tags.add(p);
       }
     }
-    final area = widget.descriptor?.area.trim() ?? '';
-    if (area.isNotEmpty && !tags.contains(area)) tags.add(area);
     final lang = widget.descriptor?.language.trim() ?? '';
-    if (lang.isNotEmpty && !tags.contains(lang)) tags.add(lang);
+    if (lang.isNotEmpty && !tags.contains(lang) && tags.length < 5) tags.add(lang);
     return tags;
   }
 
@@ -140,20 +131,14 @@ class _FilmDetailHeaderState extends State<FilmDetailHeader> {
     return raw.replaceAll(RegExp(r'\s*[，,、]\s*'), ' / ');
   }
 
-  // ignore: unused_element
-  bool _hasDetailInfo() {
-    return _directorText().isNotEmpty || _actorText().isNotEmpty || _cleanPlot().isNotEmpty;
-  }
-
-  // ignore: unused_element
-  String _snippet() {
+  String _summaryPreview() {
+    final plot = _cleanPlot();
+    if (plot.isNotEmpty) return plot.replaceAll(RegExp(r'\s+'), ' ').trim();
     final actor = _actorText();
     if (actor.isNotEmpty) return '主演：$actor';
     final director = _directorText();
     if (director.isNotEmpty) return '导演：$director';
-    final plot = _cleanPlot();
-    if (plot.isNotEmpty) return '简介：${plot.replaceAll(RegExp(r'\n+'), ' ')}';
-    return '查看简介 / 主演 / 导演';
+    return '';
   }
 
   Future<void> _toggleFavorite() async {
@@ -192,19 +177,71 @@ class _FilmDetailHeaderState extends State<FilmDetailHeader> {
     );
   }
 
+  Widget _buildActionItem({
+    required IconData icon,
+    required String label,
+    required bool active,
+    required bool enabled,
+    VoidCallback? onTap,
+  }) {
+    return Expanded(
+      child: Opacity(
+        opacity: enabled ? 1.0 : 0.4,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          child: InkWell(
+            onTap: enabled ? onTap : null,
+            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+              decoration: BoxDecoration(
+                color: active ? AppTheme.accentSoft : Colors.transparent,
+                borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                border: active
+                    ? Border.all(width: 0.5, color: const Color(0x59FA8C16))
+                    : null,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    icon,
+                    size: 20,
+                    color: active ? AppTheme.accent : AppTheme.textPrimary,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: active ? FontWeight.bold : FontWeight.normal,
+                      color: active ? AppTheme.accent : AppTheme.textSecondary,
+                    ),
+                    maxLines: 1,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final score = _scoreText();
-    final metaText = _briefMetaText();
+    final tags = _metaTags();
+    final preview = _summaryPreview();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 1. 片名与收藏行（左侧片名最多2行后省略；右上角常驻唯一收藏胶囊，平衡短片名与长片名的视觉重心）
+        // 1. 片名与详情入口行
         Padding(
-          padding: EdgeInsets.fromLTRB(12, 8, 12 + widget.rightInset, 4),
+          padding: EdgeInsets.fromLTRB(12, 10, 12 + widget.rightInset, 6),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: Text(
@@ -220,37 +257,50 @@ class _FilmDetailHeaderState extends State<FilmDetailHeader> {
                 ),
               ),
               const SizedBox(width: 10),
-              // 收藏按钮（右上角唯一的实体胶囊，26vp 精致尺寸，顶部对齐）
               InkWell(
-                onTap: _toggleFavorite,
-                borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-                child: Container(
-                  height: 26,
-                  padding: const EdgeInsets.symmetric(horizontal: 9),
-                  decoration: BoxDecoration(
-                    color: _isFav ? const Color(0x24FA8C16) : AppTheme.bgCard,
-                    borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-                    border: Border.all(
-                      width: 0.5,
-                      color: _isFav ? const Color(0x59FA8C16) : AppTheme.border,
-                    ),
-                  ),
+                onTap: _openDialog,
+                borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 3, 2, 3),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        _isFav ? Icons.star_rounded : Icons.star_outline_rounded,
-                        size: 13,
-                        color: _isFav ? AppTheme.accent : AppTheme.textSecondary,
-                      ),
-                      const SizedBox(width: 3),
-                      Text(
-                        _isFav ? '已收藏' : '收藏',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: _isFav ? AppTheme.accent : AppTheme.textSecondary,
+                      if (score.isNotEmpty)
+                        Container(
+                          margin: const EdgeInsets.only(right: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppTheme.accentSoft,
+                            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text('★', style: TextStyle(fontSize: 10, color: AppTheme.accent)),
+                              const SizedBox(width: 2),
+                              Text(
+                                '$score分',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppTheme.accent,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
+                      const Text(
+                        '详情',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 16,
+                        color: AppTheme.textMuted,
                       ),
                     ],
                   ),
@@ -260,77 +310,87 @@ class _FilmDetailHeaderState extends State<FilmDetailHeader> {
           ),
         ),
 
-        // 2. 元数据与详情行（左侧排列采集源、评分、信息摘要与更多入口）
+        // 2. 元数据标签胶囊行
+        if (tags.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.fromLTRB(12, 2, 12 + widget.rightInset, 8),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: tags.map((tag) {
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppTheme.bgCard,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                    border: Border.all(width: 0.5, color: AppTheme.border),
+                  ),
+                  child: Text(
+                    tag,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+
+        // 3. 剧情简介预览
+        if (preview.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.fromLTRB(12, 2, 12 + widget.rightInset, 10),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _openDialog,
+              child: Text(
+                preview,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppTheme.textSecondary,
+                  height: 20 / 13,
+                ),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+
+        // 4. 快捷操作卡片（弹幕、收藏、投屏）
         Padding(
-          padding: EdgeInsets.fromLTRB(12, 2, 12 + widget.rightInset, 8),
-          child: InkWell(
-            onTap: _openDialog,
-            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+          padding: EdgeInsets.fromLTRB(12, 2, 12 + widget.rightInset, 12),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
+            decoration: BoxDecoration(
+              color: AppTheme.bgCard,
+              borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+              border: Border.all(width: 0.5, color: AppTheme.border),
+            ),
             child: Row(
               children: [
-                // 评分微标（如有）
-                if (score.isNotEmpty)
-                  Container(
-                    margin: const EdgeInsets.only(right: 6),
-                    padding: const EdgeInsets.fromLTRB(6, 2, 6, 2),
-                    decoration: BoxDecoration(
-                      color: AppTheme.accentSoft,
-                      borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('★', style: TextStyle(fontSize: 10, color: AppTheme.accent)),
-                        const SizedBox(width: 2),
-                        Text(
-                          score,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: AppTheme.accent,
-                          ),
-                        ),
-                        const SizedBox(width: 1),
-                        const Text('分', style: TextStyle(fontSize: 9, color: AppTheme.accent)),
-                      ],
-                    ),
+                if (widget.canDanmaku)
+                  _buildActionItem(
+                    icon: Icons.subtitles_outlined,
+                    label: '弹幕',
+                    active: widget.danmakuEnabled,
+                    enabled: true,
+                    onTap: widget.onToggleDanmaku,
                   ),
-
-                // 核心信息摘要（年份 · 分类 · 地区）
-                if (metaText.isNotEmpty)
-                  Flexible(
-                    child: Text(
-                      metaText,
-                      style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-
-                // 紧贴左侧的纯文字更多入口（主题高亮色链接，无按钮底色）
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (metaText.isNotEmpty)
-                      const Text(
-                        ' · ',
-                        style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                      ),
-                    const Text(
-                      '更多',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: AppTheme.accent,
-                      ),
-                    ),
-                    const SizedBox(width: 1),
-                    const Icon(
-                      Icons.chevron_right_rounded,
-                      size: 10,
-                      color: AppTheme.accent,
-                    ),
-                  ],
+                _buildActionItem(
+                  icon: _isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                  label: _isFav ? '已收藏' : '收藏',
+                  active: _isFav,
+                  enabled: true,
+                  onTap: _toggleFavorite,
+                ),
+                _buildActionItem(
+                  icon: Icons.cast_rounded,
+                  label: widget.isCasting ? '投屏中' : '投屏',
+                  active: widget.isCasting,
+                  enabled: widget.canCast,
+                  onTap: widget.onCast,
                 ),
               ],
             ),

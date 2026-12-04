@@ -2,30 +2,31 @@ import 'package:flutter/material.dart';
 import '../../common/app_theme.dart';
 import '../../models/film_models.dart';
 
-/// 播放源切换与大选集分组横滑栏组件
+/// 播放源切换、选集排序与大选集分组控制栏组件
 class PlayGroupBar extends StatelessWidget {
   static const double dividerHeight = 1.0;
-  static const double sourceRowHeight = 32.0;
-  static const double sourceRowMarginTop = 10.0;
-  static const double sourceBottomSpacing = 10.0;
+  static const double sourceTitleTop = 10.0;
+  static const double sourceTitleHeight = 20.0;
+  static const double sourceTitleBottom = 8.0;
+  static const double sourceRowHeight = 38.0;
+  static const double episodeHeaderHeight = 30.0;
+  static const double groupRowMarginTop = 6.0;
   static const double groupRowHeight = 30.0;
-  static const double groupRowMarginTop = 10.0;
-  static const double groupBottomSpacing = 12.0;
+  static const double bottomSpacing = 8.0;
 
   static double calculateHeight({
     required bool hasSources,
     required bool needsGrouping,
   }) {
-    if (!hasSources && !needsGrouping) return 0.0;
     double h = dividerHeight;
     if (hasSources) {
-      h += sourceRowMarginTop + sourceRowHeight;
+      h += sourceTitleTop + sourceTitleHeight + sourceTitleBottom + sourceRowHeight;
     }
+    h += (hasSources ? 12.0 : 10.0) + episodeHeaderHeight;
     if (needsGrouping) {
-      h += groupRowMarginTop + groupRowHeight + groupBottomSpacing;
-    } else if (hasSources) {
-      h += sourceBottomSpacing;
+      h += groupRowMarginTop + groupRowHeight;
     }
+    h += bottomSpacing;
     return h;
   }
 
@@ -35,6 +36,10 @@ class PlayGroupBar extends StatelessWidget {
   final bool needsGrouping;
   final int groupCount;
   final int currentGroup;
+  final int episodeCount;
+  final String remarks;
+  final bool isReversed;
+  final VoidCallback? onToggleReverse;
   final ValueChanged<int> onSelectGroup;
   final String Function(int index) groupLabel;
   final ScrollController? sourceScroller;
@@ -53,6 +58,10 @@ class PlayGroupBar extends StatelessWidget {
     required this.needsGrouping,
     required this.groupCount,
     required this.currentGroup,
+    this.episodeCount = 0,
+    this.remarks = '',
+    this.isReversed = false,
+    this.onToggleReverse,
     required this.onSelectGroup,
     required this.groupLabel,
     this.sourceScroller,
@@ -64,36 +73,54 @@ class PlayGroupBar extends StatelessWidget {
     this.groupRowKey,
   });
 
+  String _statusLabel() {
+    final cleanRemarks = remarks.trim();
+    if (cleanRemarks.isNotEmpty) return cleanRemarks;
+    return episodeCount > 0 ? '共$episodeCount集' : '';
+  }
+
   Widget _buildSourceChip(PlaySource source) {
     final active = viewingSourceId == source.id;
     return InkWell(
       key: sourceKeys?[source.id],
       onTap: () => onViewSource?.call(source.id),
-      borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
       child: Container(
         height: sourceRowHeight,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
-          color: active ? AppTheme.accent : AppTheme.bgChip,
-          borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+          color: active ? AppTheme.accent : AppTheme.bgCard,
+          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+          border: active ? null : Border.all(width: 0.5, color: AppTheme.border),
         ),
         alignment: Alignment.center,
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            if (active) ...[
-              const Icon(Icons.check_rounded, size: 12, color: AppTheme.textPrimary),
-              const SizedBox(width: 4),
-            ],
             Text(
               source.name,
               style: TextStyle(
                 fontSize: 13,
-                fontWeight: active ? FontWeight.bold : FontWeight.normal,
+                fontWeight: active ? FontWeight.bold : FontWeight.w500,
                 color: active ? AppTheme.textPrimary : AppTheme.textSecondary,
               ),
               maxLines: 1,
             ),
+            if (source.linkList.isNotEmpty) ...[
+              const SizedBox(width: 3),
+              Transform.translate(
+                offset: const Offset(0, -3),
+                child: Text(
+                  '${source.linkList.length}',
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w500,
+                    color: active ? const Color(0xD9FFFFFF) : AppTheme.textMuted,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -129,21 +156,39 @@ class PlayGroupBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasSources = sources.length > 1;
-    if (!hasSources && !needsGrouping) {
+    final hasSources = sources.isNotEmpty;
+    if (!hasSources && episodeCount == 0) {
       return const SizedBox.shrink();
     }
+    final status = _statusLabel();
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Divider(color: AppTheme.borderSolid, height: dividerHeight),
 
-        // 播放源横滑栏 (sourceRow)
-        if (hasSources)
-          Container(
+        // 1. 播放源区块
+        if (hasSources) ...[
+          Padding(
+            padding: EdgeInsets.fromLTRB(12, sourceTitleTop, 12 + rightInset, sourceTitleBottom),
+            child: const SizedBox(
+              height: sourceTitleHeight,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '播放源',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(
             height: sourceRowHeight,
-            margin: const EdgeInsets.only(top: sourceRowMarginTop),
             child: SingleChildScrollView(
               controller: sourceScroller,
               scrollDirection: Axis.horizontal,
@@ -160,9 +205,75 @@ class PlayGroupBar extends StatelessWidget {
               ),
             ),
           ),
+        ],
 
-        // 选集分组横滑栏 (groupBar)
-        if (needsGrouping) ...[
+        // 2. 选集标题与正/逆序切换行
+        Container(
+          height: episodeHeaderHeight,
+          margin: EdgeInsets.only(top: hasSources ? 12.0 : 10.0),
+          padding: EdgeInsets.only(left: 12, right: 12 + rightInset),
+          child: Row(
+            children: [
+              const Text(
+                '选集',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+              if (episodeCount > 1) ...[
+                const SizedBox(width: 10),
+                InkWell(
+                  onTap: onToggleReverse,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: isReversed ? AppTheme.accentSoft : AppTheme.bgChip,
+                      borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          isReversed ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
+                          size: 13,
+                          color: isReversed ? AppTheme.accent : AppTheme.textSecondary,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          isReversed ? '逆序' : '正序',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: isReversed ? AppTheme.accent : AppTheme.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              const Spacer(),
+              if (status.isNotEmpty)
+                Flexible(
+                  child: Text(
+                    status,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.textMuted,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+          ),
+        ),
+
+        // 3. 选集分组横滑栏 (>100集时显示)
+        if (needsGrouping)
           Container(
             height: groupRowHeight,
             margin: const EdgeInsets.only(top: groupRowMarginTop),
@@ -182,10 +293,8 @@ class PlayGroupBar extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: groupBottomSpacing),
-        ] else ...[
-          const SizedBox(height: sourceBottomSpacing),
-        ],
+
+        const SizedBox(height: bottomSpacing),
       ],
     );
   }

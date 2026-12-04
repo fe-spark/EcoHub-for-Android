@@ -92,7 +92,7 @@ void main() {
     });
   });
 
-  testWidgets('宽控制条显示状态文字和状态点，弹幕开关上不再画点', (tester) async {
+  testWidgets('宽控制条显示状态文字和状态点，控制栏无弹幕开关点', (tester) async {
     tester.view.physicalSize = const Size(800, 400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -103,13 +103,14 @@ void main() {
     expect(find.byKey(const ValueKey('danmaku-status-dot')), findsNothing);
   });
 
-  testWidgets('窄控制条收起文字，只在弹幕开关上显示状态点', (tester) async {
+  testWidgets('窄控制条收起状态文字且不再渲染弹幕开关与状态点', (tester) async {
     tester.view.physicalSize = const Size(480, 400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(_bar(480, DanmakuStatus.loaded(5, const DanmakuMeta(networkStatus: 'empty')), isFull: false));
     expect(find.text('共 5 条弹幕，未找到全网弹幕'), findsNothing);
-    expect(find.byKey(const ValueKey('danmaku-status-dot')), findsOneWidget);
+    expect(find.text('弹幕'), findsNothing);
+    expect(find.byKey(const ValueKey('danmaku-status-dot')), findsNothing);
   });
 
   testWidgets('未开全网弹幕时窄控制条不画点', (tester) async {

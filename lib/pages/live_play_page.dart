@@ -72,6 +72,8 @@ class _LivePlayPageState extends State<LivePlayPage> with WidgetsBindingObserver
   bool _isPipActive = false;
   bool _isFav = false;
   bool _trackedEntry = false;
+  int _castTrigger = 0;
+  bool _isCasting = false;
 
   String get _historyId => PlayNavigation.livePlayHistoryId(widget.sourceId, _sourceMid);
 
@@ -393,6 +395,10 @@ class _LivePlayPageState extends State<LivePlayPage> with WidgetsBindingObserver
       rightInset: isFull ? math.max(viewPadding.right, AppTheme.safeEdge) : 0.0,
       hasPrev: _hasPrev,
       hasNext: _hasNext,
+      castTrigger: _castTrigger,
+      onCastStateChange: (casting) {
+        if (mounted && _isCasting != casting) setState(() => _isCasting = casting);
+      },
       onBack: () => _playerFull ? _setFullscreen(false) : Navigator.pop(context),
       onEnded: () { if (AppSettingsManager.instance.autoPlayNext && _hasNext) _playNext(); },
       onPrev: _playPrev,
@@ -522,6 +528,11 @@ class _LivePlayPageState extends State<LivePlayPage> with WidgetsBindingObserver
       related: _related,
       onOpenRelated: _openRelated,
       sourceName: _sourceName,
+      relatedTitle: '同类推荐',
+      canDanmaku: false,
+      canCast: _playUrl.trim().isNotEmpty,
+      isCasting: _isCasting,
+      onCast: () => setState(() => _castTrigger++),
     );
   }
 }

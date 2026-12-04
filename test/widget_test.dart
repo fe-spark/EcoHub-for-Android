@@ -930,9 +930,111 @@ void main() {
 
       // Both should be left-aligned in the flex: 5 panel (starting at ~519.2)
       // group0 text is at 519.2 + 12 (padding) + 14 (chip padding) = 545.2
-      // source0 text is at 519.2 + 12 (padding) + 12 (padding) + 16 (chip padding) = 559.2
+      // source0 text is at 519.2 + 12 (padding) + 14 (chip padding) = 545.2
       expect(rotatedGroup0.dx, closeTo(545.2, 1.0));
-      expect(rotatedSource0.dx, closeTo(559.2, 1.0));
+      expect(rotatedSource0.dx, closeTo(545.2, 1.0));
+    });
+
+    testWidgets('PlayDetailPanel renders tags, plot, action bar, episode count badge, reverse toggle and related row', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      int selectedOrigIndex = -1;
+      bool danmakuToggled = false;
+      bool castTapped = false;
+
+      final sources = [
+        PlaySource(
+          id: 's1',
+          sourceId: 'src_1',
+          name: '热播4K',
+          linkList: List.generate(4, (i) => MovieUrlInfo(episode: '第${i + 1}集', link: 'url$i')),
+        ),
+      ];
+      final related = [
+        MovieBasicInfo(id: 99, name: '关联影片A', year: '2026', cName: '悬疑'),
+      ];
+      final descriptor = MovieDescriptor(
+        year: '2026',
+        area: '中国大陆',
+        classTag: '剧情,爱情',
+        dbScore: '8.6',
+        content: '一段关于成长与坚守的故事简介。',
+        remarks: '更新至4集',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PlayDetailPanel(
+              filmId: '10',
+              name: '早春晴朗',
+              descriptor: descriptor,
+              sources: sources,
+              playingSourceId: 's1',
+              viewingSourceId: 's1',
+              episodeIndex: 0,
+              canDanmaku: true,
+              danmakuEnabled: true,
+              canCast: true,
+              related: related,
+              onToggleDanmaku: () => danmakuToggled = true,
+              onCast: () => castTapped = true,
+              onSelectEpisode: (_, idx) => selectedOrigIndex = idx,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('早春晴朗'), findsOneWidget);
+      expect(find.text('8.6分'), findsOneWidget);
+      expect(find.text('详情'), findsOneWidget);
+      expect(find.text('2026'), findsOneWidget);
+      expect(find.text('中国大陆'), findsOneWidget);
+      expect(find.text('剧情'), findsOneWidget);
+      expect(find.text('爱情'), findsOneWidget);
+      expect(find.text('一段关于成长与坚守的故事简介。'), findsOneWidget);
+      expect(find.text('弹幕'), findsOneWidget);
+      expect(find.text('收藏'), findsOneWidget);
+      expect(find.text('投屏'), findsOneWidget);
+      expect(find.text('播放源'), findsOneWidget);
+      expect(find.text('热播4K'), findsOneWidget);
+      expect(find.text('4'), findsOneWidget);
+      expect(find.text('选集'), findsOneWidget);
+      expect(find.text('正序'), findsOneWidget);
+      expect(find.text('更新至4集'), findsOneWidget);
+      expect(find.text('相关推荐'), findsOneWidget);
+      expect(find.text('关联影片A'), findsOneWidget);
+
+      // 弹幕为开启态时高亮颜色为 AppTheme.accent
+      final danmakuText = tester.widget<Text>(find.text('弹幕'));
+      expect(danmakuText.style?.color, equals(AppTheme.accent));
+
+      await tester.tap(find.text('弹幕'));
+      await tester.tap(find.text('投屏'));
+      expect(danmakuToggled, isTrue);
+      expect(castTapped, isTrue);
+
+      // 点击「详情」弹出详细信息弹层
+      await tester.tap(find.text('详情'));
+      await tester.pumpAndSettle();
+      expect(find.text('详细信息'), findsOneWidget);
+      await tester.tap(find.text('我知道了'));
+      await tester.pumpAndSettle();
+
+      // 切换为逆序后，第一项为第4集（原索引 3）
+      await tester.tap(find.text('正序'));
+      await tester.pumpAndSettle();
+      expect(find.text('逆序'), findsOneWidget);
+      final ep4Pos = tester.getTopLeft(find.text('第4集'));
+      final ep1Pos = tester.getTopLeft(find.text('第1集'));
+      expect(ep4Pos.dy <= ep1Pos.dy, isTrue);
+      expect(ep4Pos.dx < ep1Pos.dx || ep4Pos.dy < ep1Pos.dy, isTrue);
+
+      await tester.tap(find.text('第4集'));
+      expect(selectedOrigIndex, 3);
     });
 
     testWidgets('PlayDetailPanel precisely centers selected source chip on initial entry and clicks in split', (tester) async {

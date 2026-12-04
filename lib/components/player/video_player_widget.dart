@@ -42,6 +42,8 @@ class VideoPlayerWidget extends StatefulWidget {
   final void Function(bool full, {bool isPortrait})? onFullscreenChange;
   final void Function(double current, double duration)? onProgress;
   final bool allowDanmaku;
+  final int castTrigger;
+  final ValueChanged<bool>? onCastStateChange;
 
   const VideoPlayerWidget({
     super.key,
@@ -60,6 +62,8 @@ class VideoPlayerWidget extends StatefulWidget {
     this.edgeHud = false,
     this.reloadToken = 0,
     this.allowDanmaku = true,
+    this.castTrigger = 0,
+    this.onCastStateChange,
     this.topInset = 0,
     this.leftInset = 0,
     this.rightInset = 0,
@@ -85,6 +89,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
   bool _danmakuEnabled = true;
   DanmakuStatus? _danmakuStatus;
   int _lastCastPersistMs = 0;
+  bool _lastCasting = false;
 
   bool get _canDanmaku => widget.allowDanmaku && ServerCompat.instance.canDanmaku && widget.filmId.trim().isNotEmpty;
 
@@ -119,6 +124,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
   void initState() {
     super.initState();
     _danmakuEnabled = AppSettingsManager.instance.danmakuEnabled;
+    AppSettingsManager.instance.danmakuEnabledNotifier.addListener(_onDanmakuSettingChanged);
     WidgetsBinding.instance.addObserver(this);
     _castCtrl.attachHost(this);
     _playback.onEnded = widget.onEnded;
@@ -172,10 +178,31 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     if (oldWidget.hasPrev != widget.hasPrev || oldWidget.hasNext != widget.hasNext) {
       _syncAutoPip();
     }
+    if (oldWidget.castTrigger != widget.castTrigger && widget.castTrigger > 0) {
+      if (_castCtrl.isCasting || _castCtrl.deviceName.isNotEmpty) {
+        _castCtrl.endCastByUser();
+      } else if (widget.videoUrl.trim().isEmpty) {
+        showToast('暂无可用播放地址');
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _castCtrl.openCastDialog(context);
+          }
+        });
+      }
+    }
+  }
+
+  void _onDanmakuSettingChanged() {
+    final next = AppSettingsManager.instance.danmakuEnabled;
+    if (mounted && _danmakuEnabled != next) {
+      setState(() => _danmakuEnabled = next);
+    }
   }
 
   @override
   void dispose() {
+    AppSettingsManager.instance.danmakuEnabledNotifier.removeListener(_onDanmakuSettingChanged);
     WidgetsBinding.instance.removeObserver(this);
     _pipCoord.dispose();
     _castCtrl.dispose();
@@ -232,21 +259,6 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     }
   }
 
-  void _toggleDanmaku() {
-    if (!_canDanmaku) return;
-    setState(() {
-      _danmakuEnabled = !_danmakuEnabled;
-    });
-    AppSettingsManager.instance.setDanmakuEnabled(_danmakuEnabled);
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(_danmakuEnabled ? '已开启弹幕' : '已关闭弹幕'),
-        duration: const Duration(milliseconds: 1500),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
   void _handleManualStartPip() {
     _pipCoord.enterPip(
       videoSize: _playback.controller?.value.size,
@@ -300,6 +312,10 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
 
   @override
   void syncUi() {
+    if (_lastCasting != _castCtrl.isCasting) {
+      _lastCasting = _castCtrl.isCasting;
+      widget.onCastStateChange?.call(_lastCasting);
+    }
     if (mounted) setState(() {});
   }
 
@@ -417,10 +433,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                 showHud: _playback.showHud || pickerOpen,
                 showBack: widget.showBack,
                 title: widget.title,
-                danmakuEnabled: _danmakuEnabled,
                 canDanmaku: _canDanmaku,
                 danmakuStatus: _danmakuStatus,
-                onToggleDanmaku: _canDanmaku ? _toggleDanmaku : null,
                 isPlaying: _castCtrl.isCasting
                     ? (_castCtrl.session.phase == CastPhase.playing)
                     : _playback.isPlaying,
@@ -452,7 +466,6 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                 rightInset: widget.rightInset,
                 bottomInset: widget.bottomInset,
                 castDeviceName: _castCtrl.deviceName,
-                canCast: widget.videoUrl.trim().isNotEmpty,
                 onBack: () {
                   if (widget.isFull) {
                     widget.onFullscreenChange?.call(false, isPortrait: _isPortraitVideo());
@@ -509,8 +522,6 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                 onSeekStart: _playback.setDragPreview,
                 onSeekProgress: _playback.setDragPreview,
                 onSeekTo: _playback.seekTo,
-                onCast: () => _castCtrl.openCastDialog(context),
-                onStopCast: () => _castCtrl.endCastByUser(),
                 onPip: _pipCoord.pipSupported ? _handleManualStartPip : null,
               ),
             ],

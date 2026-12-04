@@ -28,7 +28,6 @@ class PlayerSkinView extends StatelessWidget {
   final String scaleLabel;
   final bool hasPrev;
   final bool hasNext;
-  final bool danmakuEnabled;
   final bool canDanmaku;
   final DanmakuStatus? danmakuStatus;
   final PlayerPanState panState;
@@ -37,7 +36,6 @@ class PlayerSkinView extends StatelessWidget {
   final double rightInset;
   final double bottomInset;
   final String castDeviceName;
-  final bool canCast;
   final VoidCallback onBack;
   final VoidCallback onTogglePlay;
   final VoidCallback onToggleFull;
@@ -53,10 +51,7 @@ class PlayerSkinView extends StatelessWidget {
   final ValueChanged<Duration>? onSeekProgress;
   final ValueChanged<Duration>? onSeekEnd;
   final ValueChanged<Duration> onSeekTo;
-  final VoidCallback? onCast;
-  final VoidCallback? onStopCast;
   final VoidCallback? onPip;
-  final VoidCallback? onToggleDanmaku;
   const PlayerSkinView({
     super.key,
     required this.isFull,
@@ -79,7 +74,6 @@ class PlayerSkinView extends StatelessWidget {
     this.scaleLabel = '适应',
     this.hasPrev = false,
     this.hasNext = false,
-    this.danmakuEnabled = true,
     this.canDanmaku = false,
     this.danmakuStatus,
     this.panState = const PlayerPanState(),
@@ -88,7 +82,6 @@ class PlayerSkinView extends StatelessWidget {
     this.rightInset = 0,
     this.bottomInset = 0,
     this.castDeviceName = '',
-    this.canCast = false,
     required this.onBack,
     required this.onTogglePlay,
     required this.onToggleFull,
@@ -104,10 +97,7 @@ class PlayerSkinView extends StatelessWidget {
     this.onSeekProgress,
     this.onSeekEnd,
     required this.onSeekTo,
-    this.onCast,
-    this.onStopCast,
     this.onPip,
-    this.onToggleDanmaku,
   });
 
   bool get _isLoading {
@@ -274,10 +264,8 @@ class PlayerSkinView extends StatelessWidget {
             bottomInset: bottomInset,
             hasNext: hasNext,
             onNext: onNext,
-            danmakuEnabled: danmakuEnabled,
             canDanmaku: canDanmaku,
             danmakuStatus: danmakuStatus,
-            onToggleDanmaku: onToggleDanmaku,
             castDeviceName: castDeviceName,
             onTogglePlay: onTogglePlay,
             onToggleFull: onToggleFull,
@@ -335,16 +323,13 @@ class PlayerSkinView extends StatelessWidget {
               hasPrev: hasPrev,
               hasNext: hasNext,
               castDeviceName: castDeviceName,
-              canCast: canCast,
               onBack: onBack,
               onPrev: onPrev,
               onNext: onNext,
-              onCast: onCast,
-              onStopCast: onStopCast,
               onPip: onPip,
             ),
           ),
-        if (!isFull && (showBack || canCast || onPip != null))
+        if (!isFull && (showBack || onPip != null))
           Positioned(
             top: 0,
             left: 0,
@@ -374,20 +359,6 @@ class PlayerSkinView extends StatelessWidget {
                     if (showBack)
                       PlayerBackBtn(onTap: onBack),
                     const Spacer(),
-                    if (castDeviceName.isNotEmpty)
-                      IconButton(
-                        icon: const Icon(Icons.power_settings_new_rounded, color: AppTheme.danger, size: 20),
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-                        onPressed: onStopCast,
-                      )
-                    else if (canCast && onCast != null)
-                      IconButton(
-                        icon: const Icon(Icons.cast_rounded, color: Colors.white, size: 20),
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-                        onPressed: onCast,
-                      ),
                     if (onPip != null && castDeviceName.isEmpty)
                       IconButton(
                         icon: const Icon(Icons.picture_in_picture_alt_rounded, color: Colors.white, size: 20),

@@ -36,50 +36,6 @@ class PlayerBackBtn extends StatelessWidget {
   }
 }
 
-/// 播放器操作胶囊标签（倍速、画面比例、弹幕开关），对齐 OHOS `PlayerChip`
-class PlayerChip extends StatelessWidget {
-  final String label;
-  final bool highlight;
-  final bool canTap;
-  final VoidCallback? onTap;
-
-  const PlayerChip({
-    super.key,
-    required this.label,
-    this.highlight = false,
-    this.canTap = true,
-    this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: canTap ? onTap : null,
-      borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-      child: Container(
-        height: 28,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: highlight ? const Color(0x38FA8C16) : Colors.white.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-          border: Border.all(
-            color: highlight ? const Color(0x99FA8C16) : Colors.white.withValues(alpha: 0.20),
-            width: 0.5,
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: highlight ? AppTheme.accent : Colors.white,
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ),
-    );
-  }
-}
 /// 播放器顶部控制栏（全屏模式），对齐 OHOS `PlayerSkin.topBar`
 class PlayerTopBar extends StatelessWidget {
   final bool isFull;
@@ -92,12 +48,9 @@ class PlayerTopBar extends StatelessWidget {
   final bool hasPrev;
   final bool hasNext;
   final String castDeviceName;
-  final bool canCast;
   final VoidCallback onBack;
   final VoidCallback? onPrev;
   final VoidCallback? onNext;
-  final VoidCallback? onCast;
-  final VoidCallback? onStopCast;
   final VoidCallback? onPip;
 
   const PlayerTopBar({
@@ -112,12 +65,9 @@ class PlayerTopBar extends StatelessWidget {
     this.hasPrev = false,
     this.hasNext = false,
     this.castDeviceName = '',
-    this.canCast = false,
     required this.onBack,
     this.onPrev,
     this.onNext,
-    this.onCast,
-    this.onStopCast,
     this.onPip,
   });
 
@@ -177,20 +127,6 @@ class PlayerTopBar extends StatelessWidget {
               onPressed: hasNext ? onNext : null,
             ),
           ],
-          if (castDeviceName.isNotEmpty)
-            IconButton(
-              icon: const Icon(Icons.power_settings_new_rounded, color: AppTheme.danger, size: 20),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-              onPressed: onStopCast,
-            )
-          else if (canCast && onCast != null)
-            IconButton(
-              icon: const Icon(Icons.cast_rounded, color: Colors.white, size: 20),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-              onPressed: onCast,
-            ),
           if (onPip != null && castDeviceName.isEmpty && errorText.isEmpty)
             IconButton(
               icon: const Icon(Icons.picture_in_picture_alt_rounded, color: Colors.white, size: 20),
@@ -224,12 +160,10 @@ class PlayerBottomBar extends StatefulWidget {
   final double bottomInset;
   final bool hasNext;
   final VoidCallback? onNext;
-  final bool danmakuEnabled;
   final bool canDanmaku;
 
-  /// 弹幕加载状态：宽控制条在中间显示文字和状态点，窄控制条只在弹幕开关上显示状态点
+  /// 弹幕加载状态：宽控制条在中间显示文字和状态点
   final DanmakuStatus? danmakuStatus;
-  final VoidCallback? onToggleDanmaku;
   final String castDeviceName;
   final VoidCallback onTogglePlay;
   final VoidCallback onToggleFull;
@@ -259,10 +193,8 @@ class PlayerBottomBar extends StatefulWidget {
     this.bottomInset = 0,
     this.hasNext = false,
     this.onNext,
-    this.danmakuEnabled = true,
     this.canDanmaku = false,
     this.danmakuStatus,
-    this.onToggleDanmaku,
     this.castDeviceName = '',
     required this.onTogglePlay,
     required this.onToggleFull,
@@ -361,10 +293,8 @@ class _PlayerBottomBarState extends State<PlayerBottomBar> {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          // 与网页端一致：宽度不足 560 时收起状态文字，改在弹幕开关上显示状态点
           final status = widget.canDanmaku ? widget.danmakuStatus : null;
           final showStatusText = status != null && constraints.maxWidth >= 560;
-          final showChipDot = status != null && !showStatusText && status.tone != DanmakuStatusTone.none;
 
           return Column(
             mainAxisSize: MainAxisSize.min,
@@ -424,30 +354,19 @@ class _PlayerBottomBarState extends State<PlayerBottomBar> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (widget.canDanmaku) ...[
-                        Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            PlayerChip(
-                              label: '弹幕',
-                              highlight: widget.danmakuEnabled,
-                              onTap: widget.onToggleDanmaku,
-                            ),
-                            if (showChipDot)
-                              Positioned(
-                                key: const ValueKey('danmaku-status-dot'),
-                                top: 0,
-                                right: 0,
-                                child: IgnorePointer(child: DanmakuStatusDot(tone: status.tone)),
-                              ),
-                          ],
+                      IconButton(
+                        icon: Icon(
+                          Icons.settings_rounded,
+                          color: (widget.currentSpeed != 1.0 || widget.scaleLabel != '适应' || widget.muted)
+                              ? AppTheme.accent
+                              : Colors.white,
+                          size: 20,
                         ),
-                        const SizedBox(width: 8),
-                      ],
-                      PlayerChip(
-                        label: '设置',
-                        highlight: widget.currentSpeed != 1.0 || widget.scaleLabel != '适应' || widget.muted,
-                        onTap: widget.onSpeed,
+                        tooltip: '播放设置',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: widget.isReady ? widget.onSpeed : null,
                       ),
                       if (widget.castDeviceName.isEmpty)
                         IconButton(
