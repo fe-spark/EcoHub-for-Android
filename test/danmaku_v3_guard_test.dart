@@ -38,7 +38,7 @@ void main() {
     expect(find.text('弹幕'), findsNothing);
   });
 
-  testWidgets('PlayerBottomBar shows 弹幕 chip when canDanmaku is true', (tester) async {
+  testWidgets('PlayerBottomBar never shows 弹幕 chip even when canDanmaku is true', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -66,7 +66,7 @@ void main() {
       ),
     );
 
-    expect(find.text('弹幕'), findsOneWidget);
+    expect(find.text('弹幕'), findsNothing);
   });
 
   testWidgets('PlayerSkinView hides 弹幕 chip when canDanmaku is false', (tester) async {

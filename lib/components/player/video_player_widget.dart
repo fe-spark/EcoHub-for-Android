@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'danmaku_candidate_sheet.dart';
 import 'danmaku_status.dart';
 import 'player_danmaku_layer.dart';
 import 'player_gesture_handler.dart';
@@ -42,6 +43,11 @@ class VideoPlayerWidget extends StatefulWidget {
   final void Function(bool full, {bool isPortrait})? onFullscreenChange;
   final void Function(double current, double duration)? onProgress;
   final bool allowDanmaku;
+  final int danmakuReloadToken;
+  final ValueChanged<DanmakuLoadState>? onDanmakuStateChange;
+  final VoidCallback? onOpenDanmakuSheet;
+  final int castTrigger;
+  final ValueChanged<bool>? onCastStateChange;
 
   const VideoPlayerWidget({
     super.key,
@@ -60,6 +66,11 @@ class VideoPlayerWidget extends StatefulWidget {
     this.edgeHud = false,
     this.reloadToken = 0,
     this.allowDanmaku = true,
+    this.danmakuReloadToken = 0,
+    this.onDanmakuStateChange,
+    this.onOpenDanmakuSheet,
+    this.castTrigger = 0,
+    this.onCastStateChange,
     this.topInset = 0,
     this.leftInset = 0,
     this.rightInset = 0,
@@ -82,9 +93,13 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
   final PlayerPlaybackController _playback = PlayerPlaybackController();
   final PlayerCastController _castCtrl = PlayerCastController();
   late final PlayerPipCoordinator _pipCoord;
+  final ValueNotifier<DanmakuLoadState> _danmakuState = ValueNotifier(const DanmakuLoadState());
   bool _danmakuEnabled = true;
   DanmakuStatus? _danmakuStatus;
+  int _innerDanmakuReloadToken = 0;
+  String _ambiguousPromptKey = '';
   int _lastCastPersistMs = 0;
+  bool _lastCasting = false;
 
   bool get _canDanmaku => widget.allowDanmaku && ServerCompat.instance.canDanmaku && widget.filmId.trim().isNotEmpty;
 
@@ -119,6 +134,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
   void initState() {
     super.initState();
     _danmakuEnabled = AppSettingsManager.instance.danmakuEnabled;
+    AppSettingsManager.instance.danmakuEnabledNotifier.addListener(_onDanmakuSettingChanged);
     WidgetsBinding.instance.addObserver(this);
     _castCtrl.attachHost(this);
     _playback.onEnded = widget.onEnded;
@@ -159,6 +175,11 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
   void didUpdateWidget(covariant VideoPlayerWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
     _playback.onEnded = widget.onEnded;
+    if (oldWidget.filmId != widget.filmId) {
+      _danmakuStatus = null;
+      _danmakuState.value = const DanmakuLoadState();
+      _ambiguousPromptKey = '';
+    }
     if (oldWidget.videoUrl != widget.videoUrl || oldWidget.reloadToken != widget.reloadToken) {
       if (_castCtrl.isCasting) {
         final consumed = _castCtrl.handleSourceChange();
@@ -172,10 +193,32 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     if (oldWidget.hasPrev != widget.hasPrev || oldWidget.hasNext != widget.hasNext) {
       _syncAutoPip();
     }
+    if (oldWidget.castTrigger != widget.castTrigger && widget.castTrigger > 0) {
+      if (_castCtrl.isCasting || _castCtrl.deviceName.isNotEmpty) {
+        _castCtrl.endCastByUser();
+      } else if (widget.videoUrl.trim().isEmpty) {
+        showToast('暂无可用播放地址');
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _castCtrl.openCastDialog(context);
+          }
+        });
+      }
+    }
+  }
+
+  void _onDanmakuSettingChanged() {
+    final next = AppSettingsManager.instance.danmakuEnabled;
+    if (mounted && _danmakuEnabled != next) {
+      setState(() => _danmakuEnabled = next);
+    }
   }
 
   @override
   void dispose() {
+    AppSettingsManager.instance.danmakuEnabledNotifier.removeListener(_onDanmakuSettingChanged);
+    _danmakuState.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _pipCoord.dispose();
     _castCtrl.dispose();
@@ -219,11 +262,29 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     widget.onFullscreenChange?.call(!widget.isFull, isPortrait: _isPortraitVideo());
   }
 
-  /// 弹幕层在 initState 里就会报「加载中」，构建阶段推迟到帧末再刷新控制条
-  void _onDanmakuStatus(DanmakuStatus status) {
-    if (status == _danmakuStatus) return;
+  /// 弹幕层在 initState 里就会报「加载中」，构建阶段推迟到帧末再刷新控制条与外部监听
+  void _onDanmakuLoadState(DanmakuLoadState next) {
+    final status = next.status;
     void apply() {
-      if (mounted) setState(() => _danmakuStatus = status);
+      if (!mounted) return;
+      _danmakuState.value = next;
+      widget.onDanmakuStateChange?.call(next);
+      if (status != null && status != _danmakuStatus) {
+        setState(() => _danmakuStatus = status);
+      }
+      final meta = next.meta;
+      if (_danmakuEnabled &&
+          !next.loading &&
+          meta != null &&
+          meta.networkStatus == 'empty' &&
+          meta.candidates.length > 1 &&
+          meta.networkReason.contains('多个同名候选')) {
+        final key = '${widget.filmId}_${widget.episode}';
+        if (_ambiguousPromptKey != key) {
+          _ambiguousPromptKey = key;
+          showToast('存在多个同名候选，请点击弹幕按钮选择作品');
+        }
+      }
     }
     if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
       SchedulerBinding.instance.addPostFrameCallback((_) => apply());
@@ -232,21 +293,28 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     }
   }
 
-  void _toggleDanmaku() {
-    if (!_canDanmaku) return;
-    setState(() {
-      _danmakuEnabled = !_danmakuEnabled;
-    });
-    AppSettingsManager.instance.setDanmakuEnabled(_danmakuEnabled);
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(_danmakuEnabled ? '已开启弹幕' : '已关闭弹幕'),
-        duration: const Duration(milliseconds: 1500),
-        behavior: SnackBarBehavior.floating,
-      ),
+  void _openDanmakuSheet() {
+    if (widget.onOpenDanmakuSheet != null) {
+      widget.onOpenDanmakuSheet!();
+      return;
+    }
+    DanmakuCandidateSheet.show(
+      context,
+      filmId: widget.filmId,
+      episode: widget.episode,
+      stateListenable: _danmakuState,
+      enabledListenable: AppSettingsManager.instance.danmakuEnabledNotifier,
+      isSplit: widget.edgeHud && !widget.isFull,
+      onToggleEnabled: () {
+        final next = !AppSettingsManager.instance.danmakuEnabled;
+        AppSettingsManager.instance.setDanmakuEnabled(next);
+      },
+      onReload: () {
+        if (mounted) setState(() => _innerDanmakuReloadToken++);
+      },
     );
   }
+
   void _handleManualStartPip() {
     _pipCoord.enterPip(
       videoSize: _playback.controller?.value.size,
@@ -300,6 +368,10 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
 
   @override
   void syncUi() {
+    if (_lastCasting != _castCtrl.isCasting) {
+      _lastCasting = _castCtrl.isCasting;
+      widget.onCastStateChange?.call(_lastCasting);
+    }
     if (mounted) setState(() {});
   }
 
@@ -383,7 +455,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                   isReady: _playback.isReady,
                 ),
               ),
-              if (!_castCtrl.isCasting && !_playback.isOpening && _canDanmaku)
+              if (!_castCtrl.isCasting && _canDanmaku)
                 Positioned.fill(
                   child: PlayerDanmakuLayer(
                     filmId: widget.filmId,
@@ -394,7 +466,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                     isBuffering: _playback.isBuffering || _playback.isOpening,
                     playbackSpeed: _playback.currentSpeed,
                     enabled: _danmakuEnabled,
-                    onStatus: _onDanmakuStatus,
+                    reloadToken: widget.danmakuReloadToken + _innerDanmakuReloadToken,
+                    onLoadState: _onDanmakuLoadState,
                   ),
                 ),
               if (_castCtrl.deviceName.isNotEmpty && !widget.isFull)
@@ -417,10 +490,10 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                 showHud: _playback.showHud || pickerOpen,
                 showBack: widget.showBack,
                 title: widget.title,
-                danmakuEnabled: _danmakuEnabled,
                 canDanmaku: _canDanmaku,
+                danmakuEnabled: _danmakuEnabled,
                 danmakuStatus: _danmakuStatus,
-                onToggleDanmaku: _canDanmaku ? _toggleDanmaku : null,
+                onDanmakuTap: _canDanmaku ? _openDanmakuSheet : null,
                 isPlaying: _castCtrl.isCasting
                     ? (_castCtrl.session.phase == CastPhase.playing)
                     : _playback.isPlaying,
@@ -452,7 +525,6 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                 rightInset: widget.rightInset,
                 bottomInset: widget.bottomInset,
                 castDeviceName: _castCtrl.deviceName,
-                canCast: widget.videoUrl.trim().isNotEmpty,
                 onBack: () {
                   if (widget.isFull) {
                     widget.onFullscreenChange?.call(false, isPortrait: _isPortraitVideo());
@@ -481,8 +553,14 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                   currentSpeed: _playback.currentSpeed,
                   scaleMode: _playback.scaleMode,
                   muted: _playback.muted,
+                  canDanmaku: _canDanmaku,
+                  danmakuEnabled: _danmakuEnabled,
+                  danmakuStatus: _danmakuStatus,
+                  danmakuStateListenable: _danmakuState,
+                  danmakuEnabledListenable: AppSettingsManager.instance.danmakuEnabledNotifier,
                   onSelectSpeed: _playback.setSpeed,
                   onSelectScale: _playback.setScale,
+                  onOpenDanmaku: _openDanmakuSheet,
                   onToggleMute: () {
                     // 设置面板里按钮本身就显示静音状态，不再额外弹音量提示（与鸿蒙一致）
                     _playback.toggleMute(showTip: false);
@@ -509,8 +587,6 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                 onSeekStart: _playback.setDragPreview,
                 onSeekProgress: _playback.setDragPreview,
                 onSeekTo: _playback.seekTo,
-                onCast: () => _castCtrl.openCastDialog(context),
-                onStopCast: () => _castCtrl.endCastByUser(),
                 onPip: _pipCoord.pipSupported ? _handleManualStartPip : null,
               ),
             ],

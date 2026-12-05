@@ -4,9 +4,10 @@ import '../../models/film_models.dart';
 import '../empty_state.dart';
 import '../film_grid.dart';
 import '../loading_view.dart';
+import 'danmaku_status.dart';
 import 'play_detail_panel.dart';
 
-/// 播放页面侧边/底部切换面板（详情与相关推荐）
+/// 播放页面侧边/底部切换面板（影视详情与相关推荐）
 class PlaySideTabs extends StatelessWidget {
   final int activeTab;
   final ValueChanged<int> onTabChange;
@@ -30,6 +31,14 @@ class PlaySideTabs extends StatelessWidget {
   final List<MovieBasicInfo> related;
   final int columns;
   final ValueChanged<MovieBasicInfo> onOpenRelated;
+  final String relatedTitle;
+  final bool canDanmaku;
+  final bool danmakuEnabled;
+  final DanmakuStatus? danmakuStatus;
+  final bool canCast;
+  final bool isCasting;
+  final VoidCallback? onToggleDanmaku;
+  final VoidCallback? onCast;
 
   const PlaySideTabs({
     super.key,
@@ -55,6 +64,14 @@ class PlaySideTabs extends StatelessWidget {
     required this.related,
     required this.columns,
     required this.onOpenRelated,
+    this.relatedTitle = '相关推荐',
+    this.canDanmaku = false,
+    this.danmakuEnabled = true,
+    this.danmakuStatus,
+    this.canCast = false,
+    this.isCasting = false,
+    this.onToggleDanmaku,
+    this.onCast,
   });
 
   Widget _buildTabItem(String title, int index) {
@@ -93,12 +110,12 @@ class PlaySideTabs extends StatelessWidget {
 
   Widget _buildRelatedTab() {
     if (relateLoading) {
-      return const LoadingView(label: '加载相关推荐');
+      return LoadingView(label: '加载$relatedTitle');
     }
     if (related.isEmpty) {
       return EmptyState(
-        title: '暂无相关推荐',
-        subtitle: sourceName.isNotEmpty ? '当前采集源该分类下暂无其它片源' : '换一部片子再看看',
+        title: '暂无$relatedTitle',
+        subtitle: relatedTitle == '同类推荐' ? '当前采集源该分类下暂无其它片源' : '换一部片子再看看',
         icon: Icons.movie_outlined,
       );
     }
@@ -110,44 +127,64 @@ class PlaySideTabs extends StatelessWidget {
     );
   }
 
+  Widget _buildDetailPanel({required bool enableTabJump}) {
+    return PlayDetailPanel(
+      filmId: filmId,
+      picture: picture,
+      name: name,
+      subTitle: subTitle,
+      actor: actor,
+      plot: plot,
+      sourceName: sourceName,
+      descriptor: descriptor,
+      sources: sources,
+      playingSourceId: playingSourceId,
+      viewingSourceId: viewingSourceId,
+      episodeIndex: episodeIndex,
+      isSplit: isSplit,
+      rightInset: rightInset,
+      canDanmaku: canDanmaku,
+      danmakuEnabled: danmakuEnabled,
+      danmakuStatus: danmakuStatus,
+      canCast: canCast,
+      isCasting: isCasting,
+      related: related,
+      relateLoading: relateLoading,
+      relatedTitle: relatedTitle,
+      onViewSource: onViewSource,
+      onSelectEpisode: onSelectEpisode,
+      onToggleDanmaku: onToggleDanmaku,
+      onCast: onCast,
+      onOpenRelated: onOpenRelated,
+      onViewAllRelated: enableTabJump ? () => onTabChange(1) : null,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    // 竖屏下隐藏顶部 Tab 栏以释放首屏高度，推荐流直接内嵌于面板底部
+    if (!isSplit) {
+      return _buildDetailPanel(enableTabJump: false);
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Tab Switcher
+        // Tab Switcher（仅横屏分屏侧边栏保留）
         Container(
           height: 44,
           padding: EdgeInsets.only(left: 12, right: 12 + rightInset),
           child: Row(
             children: [
-              _buildTabItem('详情', 0),
-              _buildTabItem(sourceName.isNotEmpty ? '同类推荐' : '相关推荐', 1),
+              _buildTabItem('影视', 0),
+              _buildTabItem(relatedTitle, 1),
             ],
           ),
         ),
         // Tab Contents
         Expanded(
           child: activeTab == 0
-              ? PlayDetailPanel(
-                  filmId: filmId,
-                  picture: picture,
-                  name: name,
-                  subTitle: subTitle,
-                  actor: actor,
-                  plot: plot,
-                  sourceName: '',
-                  descriptor: descriptor,
-                  sources: sources,
-                  playingSourceId: playingSourceId,
-                  viewingSourceId: viewingSourceId,
-                  episodeIndex: episodeIndex,
-                  isSplit: isSplit,
-                  episodeColumns: null,
-                  rightInset: rightInset,
-                  onViewSource: onViewSource,
-                  onSelectEpisode: onSelectEpisode,
-                )
+              ? _buildDetailPanel(enableTabJump: true)
               : _buildRelatedTab(),
         ),
       ],

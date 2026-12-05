@@ -12,11 +12,14 @@ import '../utils/server_config_manager.dart';
 import '../utils/source_guard.dart';
 import '../utils/format_util.dart';
 import '../utils/app_settings_manager.dart';
+import '../components/player/danmaku_candidate_sheet.dart';
+import '../components/player/danmaku_status.dart';
 import '../components/player/video_player_widget.dart';
 import '../components/player/live_play_body.dart';
 import '../components/loading_view.dart';
 import '../components/empty_state.dart';
 import '../services/pip_manager.dart';
+import '../services/server_compat.dart';
 import '../main.dart';
 import '../components/player/player_bars.dart';
 
@@ -67,10 +70,18 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
   double _lastDuration = 0;
   bool _persistEnabled = true;
   bool _isPipActive = false;
+  int _castTrigger = 0;
+  bool _isCasting = false;
+  bool _danmakuEnabled = true;
+  final ValueNotifier<DanmakuLoadState> _danmakuLoadState = ValueNotifier(const DanmakuLoadState());
+  DanmakuStatus? _danmakuStatus;
+  int _danmakuReloadToken = 0;
 
   @override
   void initState() {
     super.initState();
+    _danmakuEnabled = AppSettingsManager.instance.danmakuEnabled;
+    AppSettingsManager.instance.danmakuEnabledNotifier.addListener(_onDanmakuChanged);
     WidgetsBinding.instance.addObserver(this);
     PipManager.instance.addListener(_onPipChanged);
     _isPipActive = PipManager.instance.isPipActive;
@@ -85,6 +96,8 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    AppSettingsManager.instance.danmakuEnabledNotifier.removeListener(_onDanmakuChanged);
+    _danmakuLoadState.dispose();
     WidgetsBinding.instance.removeObserver(this);
     PipManager.instance.removeListener(_onPipChanged);
     _persistHistory(_lastCurrentTime, _lastDuration);
@@ -100,6 +113,46 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
     if (mounted && _isPipActive != active) {
       setState(() => _isPipActive = active);
     }
+  }
+
+  void _onDanmakuChanged() {
+    final next = AppSettingsManager.instance.danmakuEnabled;
+    if (mounted && _danmakuEnabled != next) {
+      setState(() => _danmakuEnabled = next);
+    }
+  }
+
+  bool get _canDanmaku => ServerCompat.instance.canDanmaku && _filmId.trim().isNotEmpty;
+
+  void _toggleDanmaku() {
+    if (!mounted || !_canDanmaku) return;
+    final next = !AppSettingsManager.instance.danmakuEnabled;
+    AppSettingsManager.instance.setDanmakuEnabled(next);
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(next ? '已开启弹幕' : '已关闭弹幕'),
+        duration: const Duration(milliseconds: 1500),
+      ),
+    );
+  }
+
+  void _openDanmakuSheet() {
+    if (!_canDanmaku) return;
+    final size = MediaQuery.sizeOf(context);
+    final isLandscape = size.width > size.height && size.height > 0;
+    DanmakuCandidateSheet.show(
+      context,
+      filmId: _filmId,
+      episode: _episodeIndex + 1,
+      stateListenable: _danmakuLoadState,
+      enabledListenable: AppSettingsManager.instance.danmakuEnabledNotifier,
+      isSplit: isLandscape && !_playerFull,
+      onToggleEnabled: _toggleDanmaku,
+      onReload: () {
+        if (mounted) setState(() => _danmakuReloadToken++);
+      },
+    );
   }
 
   @override
@@ -327,6 +380,8 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
       _sources = [];
       _playUrl = '';
       _loading = true;
+      _danmakuStatus = null;
+      _danmakuLoadState.value = const DanmakuLoadState();
       _episodeIndex = resume.episodeIndex;
       _initialTime = resume.currentTime;
       _lastCurrentTime = resume.currentTime;
@@ -355,6 +410,14 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
       filmId: _filmId,
       episode: _episodeIndex + 1,
       filmTitle: _name,
+      danmakuReloadToken: _danmakuReloadToken,
+      onDanmakuStateChange: (state) {
+        _danmakuLoadState.value = state;
+        if (mounted && _danmakuStatus != state.status) {
+          setState(() => _danmakuStatus = state.status);
+        }
+      },
+      onOpenDanmakuSheet: _openDanmakuSheet,
       reloadToken: _playToken,
       title: _playTitle,
       poster: ServerConfigManager.instance.resolveMediaUrl(_picture),
@@ -368,6 +431,10 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
       rightInset: isFull ? math.max(viewPadding.right, AppTheme.safeEdge) : 0.0,
       hasPrev: _hasPrev(),
       hasNext: _hasNext(),
+      castTrigger: _castTrigger,
+      onCastStateChange: (casting) {
+        if (mounted && _isCasting != casting) setState(() => _isCasting = casting);
+      },
       onBack: () => _playerFull ? _setFullscreen(false) : Navigator.pop(context),
       onEnded: () {
         if (AppSettingsManager.instance.autoPlayNext && _hasNext()) _playNext();
@@ -490,7 +557,14 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
       relateLoading: _relateLoading,
       related: _related,
       onOpenRelated: _openRelated,
-      sourceName: '',
+      sourceName: _sourceName,
+      canDanmaku: _canDanmaku,
+      danmakuEnabled: _danmakuEnabled,
+      danmakuStatus: _danmakuStatus,
+      canCast: _playUrl.trim().isNotEmpty,
+      isCasting: _isCasting,
+      onToggleDanmaku: _openDanmakuSheet,
+      onCast: () => setState(() => _castTrigger++),
     );
   }
 }

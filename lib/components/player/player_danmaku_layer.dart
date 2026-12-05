@@ -5,7 +5,11 @@ import 'package:flutter/scheduler.dart';
 import '../../api/film_api.dart';
 import '../../models/film_models.dart';
 import '../../services/server_compat.dart';
+import '../../utils/danmaku_selection_manager.dart';
 import 'danmaku_status.dart';
+import 'player_danmaku_painter.dart';
+
+export 'player_danmaku_painter.dart' show DanmakuLayerStats;
 
 /// 弹幕渲染层组件，对齐鸿蒙端 `PlayerDanmakuLayer.ets` 与 Web 端 `artplayer-plugin-danmuku`
 ///
@@ -27,9 +31,13 @@ class PlayerDanmakuLayer extends StatefulWidget {
   final bool isBuffering;
   final double playbackSpeed;
   final bool enabled;
+  final int reloadToken;
 
   /// 弹幕加载状态变化（加载中 / 装载完成 / 失败），由控制条显示，不画在视频上
   final ValueChanged<DanmakuStatus>? onStatus;
+
+  /// 完整弹幕状态快照变化（包含服务端 meta、候选列表及手动选片标记）
+  final ValueChanged<DanmakuLoadState>? onLoadState;
 
   /// 仅测试用：直接注入弹幕列表，跳过网络请求
   @visibleForTesting
@@ -49,75 +57,15 @@ class PlayerDanmakuLayer extends StatefulWidget {
     this.isBuffering = false,
     this.playbackSpeed = 1.0,
     this.enabled = true,
+    this.reloadToken = 0,
     this.onStatus,
+    this.onLoadState,
     this.debugComments,
     this.debugOnFrame,
   });
 
   @override
   State<PlayerDanmakuLayer> createState() => _PlayerDanmakuLayerState();
-}
-
-/// 在屏弹幕统计（测试与调试用）
-@visibleForTesting
-class DanmakuLayerStats {
-  final int scroll;
-  final int top;
-  final int bottom;
-  final int highlighted;
-  final int pending;
-  final int colored;
-  /// 同类弹幕之间是否有两条文字矩形相互重叠（上下或左右）
-  final bool hasOverlap;
-  /// 在屏滚动弹幕的最小 / 最大左边 x（相对弹幕层，即播放器容器），没有滚动弹幕时为 null
-  final double? minScrollX;
-  final double? maxScrollX;
-
-  const DanmakuLayerStats({
-    required this.scroll,
-    required this.top,
-    required this.bottom,
-    required this.highlighted,
-    required this.pending,
-    required this.colored,
-    required this.hasOverlap,
-    this.minScrollX,
-    this.maxScrollX,
-  });
-}
-
-class _ActiveDanmaku {
-  final TextPainter painter;
-  final Color color;
-  final bool border;
-  final int mode; // 0: 滚动, 1: 顶部固定, 2: 底部固定
-  final double time;
-  final int lane; // 滚动：layer * 100 + row；固定：固定行序号
-  final int row; // 在统一行网格里的起始行
-  final int rowSpan; // 占几行（第二层滚动弹幕跨两行）
-  final double width;
-  final double height;
-  double x;
-  double y;
-  final double speed;
-  double remainSec;
-
-  _ActiveDanmaku({
-    required this.painter,
-    required this.color,
-    required this.border,
-    required this.mode,
-    required this.time,
-    required this.lane,
-    required this.row,
-    required this.rowSpan,
-    required this.width,
-    required this.height,
-    required this.x,
-    required this.y,
-    required this.speed,
-    required this.remainSec,
-  });
 }
 
 class _PlayerDanmakuLayerState extends State<PlayerDanmakuLayer>
@@ -162,15 +110,20 @@ class _PlayerDanmakuLayerState extends State<PlayerDanmakuLayer>
   }
 
   List<DanmakuComment> _allComments = [];
-  final List<_ActiveDanmaku> _activeList = [];
+  final List<ActiveDanmaku> _activeList = [];
   final List<DanmakuComment> _pending = [];
-  final List<_ActiveDanmaku> _retired = [];
+  final List<ActiveDanmaku> _retired = [];
 
   Ticker? _ticker;
   Duration _lastTick = Duration.zero;
   double _currentVideoTime = 0.0;
   int _nextIndex = 0;
   String _loadKey = '';
+  int _loadSeq = 0;
+  String _lastFilmId = '';
+  DanmakuMeta? _lastMeta;
+  bool _lastHadSelection = false;
+  bool _flushScheduled = false;
   Size _layoutSize = Size.zero;
 
   static String cleanTitle(String raw) {
@@ -196,6 +149,7 @@ class _PlayerDanmakuLayerState extends State<PlayerDanmakuLayer>
     super.didUpdateWidget(oldWidget);
     final keyChanged = oldWidget.filmId != widget.filmId ||
         oldWidget.episode != widget.episode ||
+        oldWidget.reloadToken != widget.reloadToken ||
         cleanTitle(oldWidget.filmTitle) != cleanTitle(widget.filmTitle);
 
     if (keyChanged) {
@@ -245,8 +199,16 @@ class _PlayerDanmakuLayerState extends State<PlayerDanmakuLayer>
 
   /// 已移出屏幕的弹幕延后一帧再释放 TextPainter：本帧的 CustomPainter 可能还引用着它
   void _retireAll() {
+    if (_activeList.isEmpty) return;
     _retired.addAll(_activeList);
     _activeList.clear();
+    if (!_flushScheduled) {
+      _flushScheduled = true;
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _flushScheduled = false;
+        _flushRetired();
+      });
+    }
   }
 
   void _flushRetired() {
@@ -256,11 +218,20 @@ class _PlayerDanmakuLayerState extends State<PlayerDanmakuLayer>
     _retired.clear();
   }
 
+  void _emitLoadState(DanmakuLoadState loadState) {
+    final s = loadState.status;
+    if (s != null) {
+      widget.onStatus?.call(s);
+    }
+    widget.onLoadState?.call(loadState);
+  }
+
   Future<void> _loadDanmaku() async {
     final title = cleanTitle(widget.filmTitle);
-    final curKey = '${widget.filmId}_${widget.episode}_$title';
+    final curKey = '${widget.filmId}_${widget.episode}_${widget.reloadToken}_$title';
     if (_loadKey == curKey) return;
     _loadKey = curKey;
+    final seq = ++_loadSeq;
 
     _retireAll();
     _pending.clear();
@@ -269,33 +240,78 @@ class _PlayerDanmakuLayerState extends State<PlayerDanmakuLayer>
 
     final injected = widget.debugComments;
     if (injected == null &&
-        (!ServerCompat.instance.canDanmaku || (widget.filmId.trim().isEmpty && title.isEmpty))) {
+        (!ServerCompat.instance.canDanmaku || widget.filmId.trim().isEmpty)) {
+      _lastFilmId = '';
+      _lastMeta = null;
+      _lastHadSelection = false;
+      _emitLoadState(const DanmakuLoadState());
+      if (mounted) setState(() {});
       return;
     }
 
-    widget.onStatus?.call(DanmakuStatus.loading);
+    final sameFilm = _lastFilmId == widget.filmId;
+    _lastFilmId = widget.filmId;
+    if (!sameFilm) {
+      _lastMeta = null;
+      _lastHadSelection = false;
+    }
+    final prevMeta = _lastMeta;
+    final selection = injected == null
+        ? await DanmakuSelectionManager.instance.load(widget.filmId)
+        : null;
+    if (!mounted || seq != _loadSeq) return;
+
+    final DanmakuAnimeRef? loadingTarget = selection != null
+        ? DanmakuAnimeRef(animeId: selection.animeId, animeTitle: selection.animeTitle)
+        : (!_lastHadSelection && prevMeta != null && (prevMeta.matchedAnimeId > 0 || prevMeta.matchedAnime.isNotEmpty))
+            ? DanmakuAnimeRef(animeId: prevMeta.matchedAnimeId, animeTitle: prevMeta.matchedAnime)
+            : null;
+    _lastHadSelection = selection != null;
+
+    _emitLoadState(DanmakuLoadState(
+      loading: true,
+      loadingTarget: loadingTarget,
+      hasManualSelection: _lastHadSelection,
+      meta: prevMeta,
+      status: DanmakuStatus.loading,
+    ));
+
     List<DanmakuComment> list = [];
+    DanmakuMeta? nextMeta = prevMeta;
     DanmakuStatus status;
     try {
       if (injected != null) {
         list = List<DanmakuComment>.of(injected);
+        nextMeta = null;
         status = DanmakuStatus.loaded(list.length, null);
       } else {
         final res = await FilmApi.getDanmaku(
           widget.filmId,
           widget.episode,
           title,
+          animeId: selection?.animeId ?? 0,
+          animeTitle: selection?.animeTitle ?? '',
         );
         list = res.list;
-        status = DanmakuStatus.loaded(list.length, res.meta);
+        nextMeta = res.meta;
+        status = DanmakuStatus.loaded(list.length, nextMeta);
       }
     } on TimeoutException {
+      nextMeta = DanmakuStatus.buildErrorMeta('请求超时', prevMeta, loadingTarget);
       status = DanmakuStatus.requestFailed('请求超时');
     } catch (e) {
-      status = DanmakuStatus.requestFailed('$e'.replaceFirst('Exception: ', '').trim());
+      final msg = '$e'.replaceFirst('Exception: ', '').trim();
+      nextMeta = DanmakuStatus.buildErrorMeta(msg, prevMeta, loadingTarget);
+      status = DanmakuStatus.requestFailed(msg);
     }
-    if (!mounted || _loadKey != curKey) return;
-    widget.onStatus?.call(status);
+    if (!mounted || seq != _loadSeq) return;
+    _lastMeta = nextMeta;
+    _emitLoadState(DanmakuLoadState(
+      loading: false,
+      hasManualSelection: _lastHadSelection,
+      meta: nextMeta,
+      status: status,
+    ));
 
     list.sort((a, b) => a.time.compareTo(b.time));
     setState(() {
@@ -456,27 +472,6 @@ class _PlayerDanmakuLayerState extends State<PlayerDanmakuLayer>
     _pending.add(c);
   }
 
-  TextPainter _buildPainter(DanmakuComment c, Color color) {
-    final isDark = color.computeLuminance() < 0.18;
-    final shadowColor = isDark ? const Color(0xCCFFFFFF) : const Color(0xB3000000);
-    return TextPainter(
-      text: TextSpan(
-        text: c.text,
-        style: TextStyle(
-          fontSize: _fontSize,
-          fontWeight: c.border ? FontWeight.w800 : FontWeight.w600,
-          color: color,
-          shadows: [
-            Shadow(color: shadowColor, offset: const Offset(1.0, 1.0), blurRadius: 2.0),
-            Shadow(color: shadowColor, offset: const Offset(-1.0, -1.0), blurRadius: 2.0),
-          ],
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-    )..layout();
-  }
-
   /// 为滚动弹幕挑一条可用的行：第 0 层整行；大播放器上第 0 层全满时启用错开半行、跨两行的第 1 层。
   /// 宽度越大越难放下，所以 w 传 0 可作为测量文字前的预检：预检都放不下就一定放不下。
   ({int lane, int row, int span, double y})? _pickScrollLane(double startX, double w) {
@@ -533,8 +528,8 @@ class _PlayerDanmakuLayerState extends State<PlayerDanmakuLayer>
       if (fixedLane < 0) return false;
     }
 
-    final color = _parseColor(c.color);
-    final tp = _buildPainter(c, color);
+    final color = DanmakuRenderUtil.parseColor(c.color);
+    final tp = DanmakuRenderUtil.buildTextPainter(c, color, _fontSize);
     final pad = c.border ? 4.0 : 0.0;
     final itemWidth = tp.width + 6.0 + pad * 2;
     final itemHeight = tp.height;
@@ -566,7 +561,7 @@ class _PlayerDanmakuLayerState extends State<PlayerDanmakuLayer>
     }
 
     final x = mode == 0 ? startX : math.max(0.0, (_layoutSize.width - itemWidth) / 2);
-    _activeList.add(_ActiveDanmaku(
+    _activeList.add(ActiveDanmaku(
       painter: tp,
       color: color,
       border: c.border,
@@ -628,60 +623,7 @@ class _PlayerDanmakuLayerState extends State<PlayerDanmakuLayer>
 
     setState(() {});
     final report = widget.debugOnFrame;
-    if (report != null) report(_stats());
-  }
-
-  DanmakuLayerStats _stats() {
-    var scroll = 0, top = 0, bottom = 0, highlighted = 0, colored = 0;
-    var overlap = false;
-    double? minX;
-    double? maxX;
-    for (var i = 0; i < _activeList.length; i++) {
-      final a = _activeList[i];
-      if (a.mode == 0) {
-        scroll++;
-        minX = minX == null ? a.x : math.min(minX, a.x);
-        maxX = maxX == null ? a.x : math.max(maxX, a.x);
-      } else if (a.mode == 1) {
-        top++;
-      } else {
-        bottom++;
-      }
-      if (a.border) highlighted++;
-      if (a.color.toARGB32() != 0xFFFFFFFF) colored++;
-      for (var j = i + 1; j < _activeList.length; j++) {
-        final b = _activeList[j];
-        // 固定弹幕按设计会短暂盖在穿过的滚动弹幕上方，这里只统计同类弹幕之间的重叠
-        if (a.mode != b.mode) continue;
-        final vertical = a.y < b.y + b.height && b.y < a.y + a.height;
-        final horizontal = a.x < b.x + b.width && b.x < a.x + a.width;
-        if (vertical && horizontal) overlap = true;
-      }
-    }
-    return DanmakuLayerStats(
-      scroll: scroll,
-      top: top,
-      bottom: bottom,
-      highlighted: highlighted,
-      pending: _pending.length,
-      colored: colored,
-      hasOverlap: overlap,
-      minScrollX: minX,
-      maxScrollX: maxX,
-    );
-  }
-
-  Color _parseColor(String raw) {
-    var hex = raw.replaceAll('#', '').trim();
-    if (hex.length == 6) {
-      hex = 'FF$hex';
-    } else if (hex.length == 8) {
-      hex = 'FF${hex.substring(2)}';
-    } else {
-      return Colors.white;
-    }
-    final val = int.tryParse(hex, radix: 16);
-    return val != null ? Color(val) : Colors.white;
+    if (report != null) report(DanmakuRenderUtil.computeStats(_activeList, _pending.length));
   }
 
   @override
@@ -708,7 +650,7 @@ class _PlayerDanmakuLayerState extends State<PlayerDanmakuLayer>
               child: RepaintBoundary(
                 child: CustomPaint(
                   size: _layoutSize,
-                  painter: _DanmakuPainter(
+                  painter: DanmakuPainter(
                     danmakuList: List.of(_activeList),
                   ),
                 ),
@@ -719,39 +661,4 @@ class _PlayerDanmakuLayerState extends State<PlayerDanmakuLayer>
       ),
     );
   }
-}
-
-class _DanmakuPainter extends CustomPainter {
-  final List<_ActiveDanmaku> danmakuList;
-
-  _DanmakuPainter({required this.danmakuList});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.clipRect(Offset.zero & size);
-    Paint? borderPaint;
-    Paint? fillPaint;
-    for (final item in danmakuList) {
-      if (item.y + item.height > size.height) continue;
-      if (item.border) {
-        borderPaint ??= Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2;
-        fillPaint ??= Paint()..color = const Color(0x40000000);
-        borderPaint.color = item.color.withValues(alpha: 0.95);
-        final rect = RRect.fromRectAndRadius(
-          Rect.fromLTWH(item.x, item.y - 1.5, item.width - 2.0, item.height + 3.0),
-          Radius.circular((item.height + 3.0) / 2),
-        );
-        canvas.drawRRect(rect, fillPaint);
-        canvas.drawRRect(rect, borderPaint);
-        item.painter.paint(canvas, Offset(item.x + 6.0, item.y));
-      } else {
-        item.painter.paint(canvas, Offset(item.x, item.y));
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DanmakuPainter oldDelegate) => true;
 }

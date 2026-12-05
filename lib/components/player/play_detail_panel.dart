@@ -2,16 +2,13 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../common/app_theme.dart';
 import '../../models/film_models.dart';
-import '../../utils/breakpoint.dart';
+import 'danmaku_status.dart';
 import 'film_detail_header.dart';
+import 'play_episode_sheet.dart';
 import 'play_group_bar.dart';
+import 'play_related_section.dart';
 
-const int _groupSize = 100;
-const int _epNameWideLen = 6;
-const double _epRowHeight = 54.0;
-const double _epMinHeight = 44.0;
-
-/// 播放页选集与详情面板，全量对齐鸿蒙端 `PlayDetailPanel.ets`
+/// 播放页详情面板：紧凑头部 + 播放源条 + 横向单行速选 + 半屏抽屉 + 相关推荐
 class PlayDetailPanel extends StatefulWidget {
   final String filmId;
   final String picture;
@@ -28,8 +25,19 @@ class PlayDetailPanel extends StatefulWidget {
   final ValueChanged<String>? onViewSource;
   final void Function(String sourceId, int index)? onSelectEpisode;
   final bool isSplit;
-  final int? episodeColumns;
   final double rightInset;
+  final bool canDanmaku;
+  final bool danmakuEnabled;
+  final DanmakuStatus? danmakuStatus;
+  final bool canCast;
+  final bool isCasting;
+  final VoidCallback? onToggleDanmaku;
+  final VoidCallback? onCast;
+  final List<MovieBasicInfo> related;
+  final bool relateLoading;
+  final String relatedTitle;
+  final ValueChanged<MovieBasicInfo>? onOpenRelated;
+  final VoidCallback? onViewAllRelated;
 
   const PlayDetailPanel({
     super.key,
@@ -48,8 +56,19 @@ class PlayDetailPanel extends StatefulWidget {
     this.onViewSource,
     this.onSelectEpisode,
     this.isSplit = false,
-    this.episodeColumns,
     this.rightInset = 0,
+    this.canDanmaku = false,
+    this.danmakuEnabled = true,
+    this.danmakuStatus,
+    this.canCast = false,
+    this.isCasting = false,
+    this.onToggleDanmaku,
+    this.onCast,
+    this.related = const [],
+    this.relateLoading = false,
+    this.relatedTitle = '相关推荐',
+    this.onOpenRelated,
+    this.onViewAllRelated,
   });
 
   @override
@@ -57,53 +76,51 @@ class PlayDetailPanel extends StatefulWidget {
 }
 
 class _PlayDetailPanelState extends State<PlayDetailPanel> {
-  final Map<String, int> _groupIndexes = {};
-  final ScrollController _listScroller = ScrollController();
-  final ScrollController _groupScroller = ScrollController();
   final ScrollController _sourceScroller = ScrollController();
-  final GlobalKey _headerKey = GlobalKey();
-  final GlobalKey _sourceRowKey = GlobalKey();
-  final GlobalKey _groupRowKey = GlobalKey();
+  final ScrollController _episodeScroller = ScrollController();
   final Map<String, GlobalKey> _sourceKeys = {};
-  final Map<int, GlobalKey> _groupKeys = {};
-  double _headerHeight = 64.0;
+  final Map<int, GlobalKey> _episodeKeys = {};
+  bool _isReversed = false;
 
   @override
   void initState() {
     super.initState();
-    _syncGroupFromPlayingEpisode();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _measureHeader();
+      if (!mounted) return;
       _syncSourceBar(false);
-      _syncGroupBar(false);
-      _checkReadyAndScroll(false);
+      _syncEpisodeBar(false);
     });
   }
 
   @override
   void didUpdateWidget(covariant PlayDetailPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.filmId != widget.filmId) {
+      _isReversed = false;
+      _sourceKeys.clear();
+      _episodeKeys.clear();
+    }
     if (oldWidget.sources != widget.sources) {
-      _syncGroupFromPlayingEpisode();
+      final validIds = widget.sources.map((s) => s.id).toSet();
+      _sourceKeys.removeWhere((id, _) => !validIds.contains(id));
+      _episodeKeys.clear();
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _measureHeader();
-        _checkReadyAndScroll(false);
+        if (!mounted) return;
         _syncSourceBar(false);
-        _syncGroupBar(false);
+        _syncEpisodeBar(false);
       });
     } else if (oldWidget.viewingSourceId != widget.viewingSourceId) {
-      _clampGroup(widget.viewingSourceId);
+      _episodeKeys.clear();
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
         _syncSourceBar(true);
-        _syncGroupBar(true);
+        _syncEpisodeBar(true);
       });
     } else if (oldWidget.episodeIndex != widget.episodeIndex ||
         oldWidget.playingSourceId != widget.playingSourceId) {
       if (widget.viewingSourceId == widget.playingSourceId) {
-        _setGroup(widget.viewingSourceId, widget.episodeIndex ~/ _groupSize, false);
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          _measureHeader();
-          _scrollToFocusedEpisode(true);
+          if (mounted) _syncEpisodeBar(true);
         });
       }
     }
@@ -111,541 +128,334 @@ class _PlayDetailPanelState extends State<PlayDetailPanel> {
 
   @override
   void dispose() {
-    _listScroller.dispose();
-    _groupScroller.dispose();
     _sourceScroller.dispose();
+    _episodeScroller.dispose();
     super.dispose();
   }
 
-  void _measureHeader() {
-    final ctx = _headerKey.currentContext;
-    if (ctx != null) {
-      final box = ctx.findRenderObject() as RenderBox?;
-      if (box != null && box.hasSize) {
-        final h = box.size.height;
-        if (h > 0 && (_headerHeight - h).abs() > 0.5) {
-          _headerHeight = h;
-        }
-      }
-    }
+  List<MovieUrlInfo> _episodeList() {
+    return PlayEpisodeHelper.episodeListOf(widget.sources, widget.viewingSourceId);
   }
 
-  Map<String, GlobalKey> get _currentSourceKeys {
+  /// 横向速选条仅渲染当前所在 100 集窗口，避免超大剧集一次性创建过多节点
+  List<({MovieUrlInfo info, int origIndex})> _stripEpisodes() {
+    final list = _episodeList();
+    final total = list.length;
+    if (total == 0) return const [];
+
+    int start = 0;
+    if (total > PlayEpisodeHelper.groupSize && widget.viewingSourceId == widget.playingSourceId) {
+      final pos = PlayEpisodeHelper.displayPositionOf(widget.episodeIndex, total, _isReversed);
+      start = (pos ~/ PlayEpisodeHelper.groupSize) * PlayEpisodeHelper.groupSize;
+    }
+    final end = min(total, start + PlayEpisodeHelper.groupSize);
+    return List.generate(end - start, (i) {
+      final pos = start + i;
+      final origIndex = _isReversed ? (total - 1 - pos) : pos;
+      return (info: list[origIndex], origIndex: origIndex);
+    });
+  }
+
+  void _syncSourceBar(bool smooth, [bool allowRetry = true]) {
+    if (widget.sources.isEmpty) return;
+    final index = widget.sources.indexWhere((s) => s.id == widget.viewingSourceId);
+    if (index < 0) return;
     for (final s in widget.sources) {
       _sourceKeys.putIfAbsent(s.id, () => GlobalKey());
     }
-    return _sourceKeys;
+    PlayEpisodeHelper.syncHorizontalFocus(
+      controller: _sourceScroller,
+      targetKey: _sourceKeys[widget.viewingSourceId],
+      fallbackOffset: () => _estimateSourceOffset(index),
+      smooth: smooth,
+      allowRetry: allowRetry,
+      retry: () {
+        if (mounted) _syncSourceBar(smooth, false);
+      },
+    );
   }
 
-  Map<int, GlobalKey> get _currentGroupKeys {
-    final count = _groupCount();
-    for (int i = 0; i < count; i++) {
-      _groupKeys.putIfAbsent(i, () => GlobalKey());
-    }
-    return _groupKeys;
-  }
-
-  PlaySource? _findSource(String id) {
-    for (final s in widget.sources) {
-      if (s.id == id) return s;
-    }
-    return widget.sources.isNotEmpty ? widget.sources.first : null;
-  }
-
-  List<MovieUrlInfo> _episodeList() {
-    final source = _findSource(widget.viewingSourceId);
-    return source?.linkList ?? [];
-  }
-
-  int _groupOf(String sourceId) {
-    return _groupIndexes[sourceId] ?? 0;
-  }
-
-  void _setGroup(String sourceId, int groupIndex, [bool scrollReset = true]) {
-    if (sourceId.isEmpty) return;
-    final count = _groupCount();
-    final safe = count <= 0 ? 0 : groupIndex.clamp(0, count - 1);
-    final oldGroup = _groupOf(sourceId);
-    if (oldGroup == safe && _groupIndexes.containsKey(sourceId)) {
-      if (scrollReset) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToFocusedEpisode(true));
-      }
-      return;
-    }
-    setState(() {
-      _groupIndexes[sourceId] = safe;
-    });
-    if (scrollReset) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToFocusedEpisode(true));
-    }
-  }
-
-  void _clampGroup(String sourceId) {
-    _setGroup(sourceId, _groupOf(sourceId), false);
-  }
-
-  void _syncGroupFromPlayingEpisode() {
-    if (widget.viewingSourceId.isEmpty && widget.playingSourceId.isNotEmpty) {
-      // Handled by parent view
-    }
-    if (widget.viewingSourceId == widget.playingSourceId) {
-      final targetGroup = widget.episodeIndex ~/ _groupSize;
-      _setGroup(widget.viewingSourceId, targetGroup, false);
-    } else {
-      _clampGroup(widget.viewingSourceId);
-    }
-  }
-
-  int _groupCount() {
-    final total = _episodeList().length;
-    if (total <= 0) return 0;
-    return (total / _groupSize).ceil();
-  }
-
-  bool _needsGrouping() {
-    return _episodeList().length > _groupSize;
-  }
-
-  int _groupStart() {
-    return _groupOf(widget.viewingSourceId) * _groupSize;
-  }
-
-  List<MovieUrlInfo> _visibleEpisodes() {
-    final list = _episodeList();
-    if (!_needsGrouping()) return list;
-    final start = _groupStart();
-    final end = (start + _groupSize).clamp(0, list.length);
-    return list.sublist(start, end);
-  }
-
-  String _groupLabel(int index) {
-    final total = _episodeList().length;
-    final start = index * _groupSize + 1;
-    final end = ((index + 1) * _groupSize).clamp(0, total);
-    return '$start-$end';
-  }
-
-  bool _usesWideTiles() {
-    final list = _visibleEpisodes();
-    for (final e in list) {
-      if (e.episode.length > _epNameWideLen) return true;
-    }
-    return false;
-  }
-
-  int _epCols(double screenWidth) {
-    if (widget.episodeColumns != null) {
-      return widget.episodeColumns!;
-    }
-    final effectiveWidth = widget.isSplit ? screenWidth * (5 / 12) : screenWidth;
-    final bp = Breakpoint.ofWidth(effectiveWidth);
-    final isWide = _usesWideTiles();
-    if (bp == 'lg' || bp == 'xl') {
-      return isWide ? 3 : 5;
-    }
-    if (bp == 'md') {
-      return isWide ? 3 : 4;
-    }
-    return isWide ? 2 : 3;
-  }
-
-  double _calculateSourceTargetOffset(int targetIndex) {
-    if (targetIndex <= 0) return 0.0;
-    if (targetIndex < widget.sources.length) {
-      final targetSource = widget.sources[targetIndex];
-      final itemCtx = _sourceKeys[targetSource.id]?.currentContext;
-      final rowCtx = _sourceRowKey.currentContext;
-      if (itemCtx != null && rowCtx != null) {
-        final itemBox = itemCtx.findRenderObject() as RenderBox?;
-        final rowBox = rowCtx.findRenderObject() as RenderBox?;
-        if (itemBox != null && itemBox.hasSize && rowBox != null && rowBox.hasSize) {
-          return itemBox.localToGlobal(Offset.zero, ancestor: rowBox).dx;
-        }
-      }
-    }
-
-    // Fallback: 理论估算
+  double _estimateSourceOffset(int targetIndex) {
     double offset = 0.0;
     final textScaler = MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
     for (int i = 0; i < targetIndex && i < widget.sources.length; i++) {
       final s = widget.sources[i];
-      final isCurrentViewing = s.id == widget.viewingSourceId;
       final tp = TextPainter(
         text: TextSpan(
           text: s.name,
           style: TextStyle(
-            fontSize: 13,
-            fontWeight: isCurrentViewing ? FontWeight.bold : FontWeight.normal,
+            fontSize: 12.5,
+            fontWeight: s.id == widget.viewingSourceId ? FontWeight.bold : FontWeight.w500,
           ),
         ),
         textDirection: TextDirection.ltr,
         textScaler: textScaler,
         maxLines: 1,
       )..layout();
-      final extra = isCurrentViewing ? 40.0 : 24.0;
-      offset += tp.width + extra + 8.0;
+      offset += min(240.0, tp.width + 40.0) + 8.0;
+      tp.dispose();
     }
     return offset;
   }
 
-  double _calculateGroupTargetOffset(int targetGroup) {
-    if (targetGroup <= 0) return 0.0;
-    final count = _groupCount();
-    if (targetGroup < count) {
-      final itemCtx = _groupKeys[targetGroup]?.currentContext;
-      final rowCtx = _groupRowKey.currentContext;
-      if (itemCtx != null && rowCtx != null) {
-        final itemBox = itemCtx.findRenderObject() as RenderBox?;
-        final rowBox = rowCtx.findRenderObject() as RenderBox?;
-        if (itemBox != null && itemBox.hasSize && rowBox != null && rowBox.hasSize) {
-          return itemBox.localToGlobal(Offset.zero, ancestor: rowBox).dx;
+  void _syncEpisodeBar(bool smooth, [bool allowRetry = true]) {
+    final strip = _stripEpisodes();
+    if (strip.isEmpty) return;
+    if (widget.viewingSourceId != widget.playingSourceId) {
+      if (_episodeScroller.hasClients && _episodeScroller.offset > 0) {
+        _episodeScroller.jumpTo(0.0);
+      }
+      return;
+    }
+    final posInStrip = strip.indexWhere((e) => e.origIndex == widget.episodeIndex);
+    if (posInStrip < 0) return;
+
+    PlayEpisodeHelper.syncHorizontalFocus(
+      controller: _episodeScroller,
+      targetKey: _episodeKeys[widget.episodeIndex],
+      fallbackOffset: () => posInStrip * 84.0,
+      smooth: smooth,
+      allowRetry: allowRetry,
+      retry: () {
+        if (mounted) _syncEpisodeBar(smooth, false);
+      },
+    );
+  }
+
+  void _openEpisodeSheet() {
+    PlayEpisodeSheet.show(
+      context,
+      sources: widget.sources,
+      playingSourceId: widget.playingSourceId,
+      viewingSourceId: widget.viewingSourceId,
+      episodeIndex: widget.episodeIndex,
+      isReversed: _isReversed,
+      isSplit: widget.isSplit,
+      remarks: widget.descriptor?.remarks ?? '',
+      onViewSource: widget.onViewSource,
+      onSelectEpisode: widget.onSelectEpisode,
+      onReversedChange: (rev) {
+        if (mounted) {
+          setState(() => _isReversed = rev);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _syncEpisodeBar(true);
+          });
         }
-      }
-    }
-
-    // Fallback: 理论估算
-    double offset = 0.0;
-    final textScaler = MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
-    for (int i = 0; i < targetGroup && i < count; i++) {
-      final label = _groupLabel(i);
-      final isCurrentGroup = _groupOf(widget.viewingSourceId) == i;
-      final tp = TextPainter(
-        text: TextSpan(
-          text: label,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: isCurrentGroup ? FontWeight.bold : FontWeight.normal,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-        textScaler: textScaler,
-        maxLines: 1,
-      )..layout();
-      offset += tp.width + 28.0 + 8.0;
-    }
-    return offset;
+      },
+    );
   }
 
-  void _syncSourceBar(bool smooth) {
-    if (widget.sources.isEmpty || !_sourceScroller.hasClients) return;
-    final index = widget.sources.indexWhere((s) => s.id == widget.viewingSourceId);
-    if (index < 0) return;
+  Widget _buildEpisodeChip(MovieUrlInfo ep, int origIndex) {
+    final active = widget.viewingSourceId == widget.playingSourceId &&
+        widget.episodeIndex == origIndex;
+    final key = _episodeKeys.putIfAbsent(origIndex, () => GlobalKey());
 
-    final targetSource = widget.sources[index];
-    final itemCtx = _sourceKeys[targetSource.id]?.currentContext;
-    if (itemCtx != null) {
-      final renderObject = itemCtx.findRenderObject();
-      final scrollable = Scrollable.maybeOf(itemCtx);
-      if (scrollable != null && renderObject != null) {
-        scrollable.position.ensureVisible(
-          renderObject,
-          alignment: 0.5,
-          duration: smooth ? const Duration(milliseconds: 250) : Duration.zero,
-          curve: Curves.easeOutCubic,
-        );
-        return;
-      }
-    }
-
-    final targetOffset = _calculateSourceTargetOffset(index);
-    final maxExtent = _sourceScroller.position.maxScrollExtent;
-
-    if (targetOffset > 0 && maxExtent <= 0) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _syncSourceBar(smooth);
-      });
-      return;
-    }
-
-    final clampedOffset = targetOffset.clamp(0.0, maxExtent);
-    if ((_sourceScroller.offset - clampedOffset).abs() < 1.0) return;
-
-    try {
-      if (smooth) {
-        _sourceScroller.animateTo(clampedOffset,
-            duration: const Duration(milliseconds: 250), curve: Curves.easeInOut);
-      } else {
-        _sourceScroller.jumpTo(clampedOffset);
-      }
-    } catch (_) {}
-  }
-
-  void _syncGroupBar(bool smooth) {
-    if (!_needsGrouping() || !_groupScroller.hasClients) return;
-    final g = _groupOf(widget.viewingSourceId);
-
-    final itemCtx = _groupKeys[g]?.currentContext;
-    if (itemCtx != null) {
-      final renderObject = itemCtx.findRenderObject();
-      final scrollable = Scrollable.maybeOf(itemCtx);
-      if (scrollable != null && renderObject != null) {
-        scrollable.position.ensureVisible(
-          renderObject,
-          alignment: 0.5,
-          duration: smooth ? const Duration(milliseconds: 250) : Duration.zero,
-          curve: Curves.easeOutCubic,
-        );
-        return;
-      }
-    }
-
-    final targetOffset = _calculateGroupTargetOffset(g);
-    final maxExtent = _groupScroller.position.maxScrollExtent;
-
-    if (targetOffset > 0 && maxExtent <= 0) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _syncGroupBar(smooth);
-      });
-      return;
-    }
-
-    final clampedOffset = targetOffset.clamp(0.0, maxExtent);
-    if ((_groupScroller.offset - clampedOffset).abs() < 1.0) return;
-
-    try {
-      if (smooth) {
-        _groupScroller.animateTo(clampedOffset,
-            duration: const Duration(milliseconds: 250), curve: Curves.easeInOut);
-      } else {
-        _groupScroller.jumpTo(clampedOffset);
-      }
-    } catch (_) {}
-  }
-
-  void _checkReadyAndScroll(bool smooth) {
-    _scrollToFocusedEpisode(smooth);
-  }
-
-  void _scrollToFocusedEpisode(bool smooth) {
-    if (!_listScroller.hasClients) return;
-    final list = _episodeList();
-    if (list.isEmpty) return;
-
-    final g = _groupOf(widget.viewingSourceId);
-    final start = g * _groupSize;
-    final end = start + _groupSize;
-    final inGroup = widget.viewingSourceId == widget.playingSourceId &&
-        widget.episodeIndex >= start &&
-        widget.episodeIndex < end &&
-        widget.episodeIndex < list.length;
-
-    // 1. 同步横向滚动分组栏与播放源栏，使选中的胶囊进入视野首位
-    _syncGroupBar(smooth);
-    _syncSourceBar(smooth);
-
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final cols = _epCols(screenWidth);
-
-    // 2. 纵向列表定位：基于 headerHeight 与行高精确推移，绝不被吸顶栏遮挡
-    try {
-      if (inGroup) {
-        final localIndex = widget.episodeIndex - start;
-        final targetRow = localIndex ~/ cols;
-        final visibleCount = _visibleEpisodes().length;
-        final maxRow = max(0, ((visibleCount / cols).ceil() - 1));
-        final safeRow = min(targetRow, maxRow);
-
-        // 竖屏且首行（或无分组前1-2行）：纵向空间充足，保持自然置顶（标题+吸顶栏+首行完整可见）
-        // 横屏分栏（widget.isSplit）下纵向可视高度紧凑(~300dp)，如果滚到 0.0 会被未吸顶标题占据空间导致底部剧集被截断只露出一半，
-        // 因此横屏分栏下吸顶对齐到 _headerHeight，保证吸顶栏吸顶且首行选集直接完整展示在下方！
-        if (!widget.isSplit && ((g == 0 && safeRow == 0) || (safeRow <= 1 && !_needsGrouping()))) {
-          if (smooth) {
-            _listScroller.animateTo(0.0,
-                duration: const Duration(milliseconds: 250), curve: Curves.easeInOut);
-          } else {
-            _listScroller.jumpTo(0.0);
-          }
+    return InkWell(
+      key: key,
+      onTap: () {
+        if (active || widget.onSelectEpisode == null) {
+          PlayEpisodeHelper.showEpisodeTitle(context, ep.episode);
           return;
         }
-
-        final targetOffset = (_headerHeight + safeRow * _epRowHeight)
-            .clamp(0.0, _listScroller.position.maxScrollExtent);
-        if (smooth) {
-          _listScroller.animateTo(targetOffset,
-              duration: const Duration(milliseconds: 250), curve: Curves.easeInOut);
-        } else {
-          _listScroller.jumpTo(targetOffset);
-        }
-      } else {
-        // 目标分组不含当前剧集时，吸顶对齐到 ListItemGroup 顶部（header groupBar 吸顶，首行展示该组第1行）
-        final targetOffset = _headerHeight.clamp(0.0, _listScroller.position.maxScrollExtent);
-        if (smooth) {
-          _listScroller.animateTo(targetOffset,
-              duration: const Duration(milliseconds: 200), curve: Curves.easeInOut);
-        } else {
-          _listScroller.jumpTo(targetOffset);
-        }
-      }
-    } catch (_) {}
-  }
-
-  void _showEpisodeTitle(String name) {
-    final text = name.trim();
-    if (text.isEmpty) return;
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppTheme.bgElevated,
-        title: const Text('剧集名称', style: TextStyle(fontSize: 16, color: AppTheme.textPrimary)),
-        content: Text(text, style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('知道了', style: TextStyle(color: AppTheme.accent)),
-          ),
-        ],
+        widget.onSelectEpisode!(widget.viewingSourceId, origIndex);
+      },
+      onLongPress: () => PlayEpisodeHelper.showEpisodeTitle(context, ep.episode),
+      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+      child: Container(
+        height: 38,
+        constraints: const BoxConstraints(minWidth: 68, maxWidth: 168),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: active ? AppTheme.accentSoft : AppTheme.bgCard,
+          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+          border: active ? Border.all(color: AppTheme.accent, width: 1.5) : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(
+                ep.episode,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: active ? FontWeight.bold : FontWeight.w500,
+                  color: active ? AppTheme.textPrimary : AppTheme.textSecondary,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  bool _isEpisodeOn(int index) {
-    return widget.viewingSourceId == widget.playingSourceId && widget.episodeIndex == index;
-  }
+  Widget _buildEpisodeSection() {
+    final total = _episodeList().length;
+    final strip = _stripEpisodes();
+    final status = PlayEpisodeHelper.statusLabel(widget.descriptor?.remarks ?? '', total);
+    final hasOverflow = total > strip.length;
 
-  Widget _buildEpisodeTile(MovieUrlInfo ep, int index, bool isWide) {
-    final active = _isEpisodeOn(index);
-    return InkWell(
-      onTap: () {
-        if (active || widget.onSelectEpisode == null) {
-          _showEpisodeTitle(ep.episode);
-          return;
-        }
-        widget.onSelectEpisode!(widget.viewingSourceId, index);
-      },
-      onLongPress: () => _showEpisodeTitle(ep.episode),
-      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-      child: Container(
-        constraints: const BoxConstraints(minHeight: _epMinHeight),
-        padding: const EdgeInsets.symmetric(horizontal: AppTheme.spaceSm, vertical: 10),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: active ? AppTheme.accentSoft : AppTheme.bgCard,
-          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-          border: active ? Border.all(color: AppTheme.accent, width: 2) : null,
-        ),
-        child: Text(
-          ep.episode,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: active ? FontWeight.bold : FontWeight.w500,
-            color: active ? AppTheme.textPrimary : AppTheme.textSecondary,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: total > 0 ? _openEpisodeSheet : null,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 36),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(12, 8, 12 + widget.rightInset, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        const Text(
+                          '选集',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        if (status.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              status,
+                              style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (total > 0) ...[
+                    const SizedBox(width: 8),
+                    const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '全部',
+                          style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
+                        ),
+                        SizedBox(width: 2),
+                        Icon(Icons.chevron_right_rounded, size: 15, color: AppTheme.textMuted),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
-          maxLines: isWide ? 2 : 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
         ),
-      ),
+        const SizedBox(height: 4),
+        if (strip.isEmpty)
+          Padding(
+            padding: EdgeInsets.fromLTRB(12, 12, 12 + widget.rightInset, 16),
+            child: const Center(
+              child: Text('暂无数据', style: TextStyle(color: AppTheme.textMuted, fontSize: 13)),
+            ),
+          )
+        else
+          SizedBox(
+            height: 38,
+            child: SingleChildScrollView(
+              controller: _episodeScroller,
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.only(left: 12, right: 16 + widget.rightInset),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (int i = 0; i < strip.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    _buildEpisodeChip(strip[i].info, strip[i].origIndex),
+                  ],
+                  if (hasOverflow) ...[
+                    const SizedBox(width: 8),
+                    InkWell(
+                      onTap: _openEpisodeSheet,
+                      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                      child: Container(
+                        height: 38,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: AppTheme.bgChip,
+                          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                        ),
+                        child: Text(
+                          '共$total集 >',
+                          style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final visibleEps = _visibleEpisodes();
-    final isWide = _usesWideTiles();
-    final cols = _epCols(screenWidth);
-    final groupStart = _groupStart();
-    final rowCount = (visibleEps.length / cols).ceil();
+    for (final s in widget.sources) {
+      _sourceKeys.putIfAbsent(s.id, () => GlobalKey());
+    }
 
-    final groupBarHeight = PlayGroupBar.calculateHeight(
-      hasSources: widget.sources.length > 1,
-      needsGrouping: _needsGrouping(),
-    );
-
-    return CustomScrollView(
-      controller: _listScroller,
-      slivers: [
-        // Film Detail Header
-        SliverToBoxAdapter(
-          child: Container(
-            key: _headerKey,
-            child: FilmDetailHeader(
-              filmId: widget.filmId,
-              picture: widget.picture,
-              name: widget.name,
-              subTitle: widget.subTitle,
-              actor: widget.actor,
-              sourceName: widget.sourceName,
-              plot: widget.plot,
-              descriptor: widget.descriptor,
-              rightInset: widget.rightInset,
-            ),
-          ),
+    return ListView(
+      padding: EdgeInsets.only(bottom: max(20.0, MediaQuery.paddingOf(context).bottom + 12.0)),
+      children: [
+        FilmDetailHeader(
+          filmId: widget.filmId,
+          picture: widget.picture,
+          name: widget.name,
+          subTitle: widget.subTitle,
+          actor: widget.actor,
+          sourceName: widget.sourceName,
+          plot: widget.plot,
+          descriptor: widget.descriptor,
+          rightInset: widget.rightInset,
+          canDanmaku: widget.canDanmaku,
+          danmakuEnabled: widget.danmakuEnabled,
+          danmakuStatus: widget.danmakuStatus,
+          canCast: widget.canCast,
+          isCasting: widget.isCasting,
+          onToggleDanmaku: widget.onToggleDanmaku,
+          onCast: widget.onCast,
         ),
-
-        // 吸顶播放源与分组控制栏
-        if (groupBarHeight > 0)
-          SliverPersistentHeader(
-            pinned: true,
-            delegate: StickyGroupBarDelegate(
-              height: groupBarHeight,
-              child: PlayGroupBar(
+        if (widget.sources.isNotEmpty || _episodeList().isNotEmpty) ...[
+          const Divider(color: AppTheme.borderSolid, height: 1),
+          if (widget.sources.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            PlaySourceStrip(
               sources: widget.sources,
               viewingSourceId: widget.viewingSourceId,
               onViewSource: widget.onViewSource,
-              needsGrouping: _needsGrouping(),
-              groupCount: _groupCount(),
-              currentGroup: _groupOf(widget.viewingSourceId),
-              onSelectGroup: (index) {
-                _setGroup(widget.viewingSourceId, index, true);
-                _syncGroupBar(true);
-              },
-              groupLabel: _groupLabel,
-              sourceScroller: _sourceScroller,
-              groupScroller: _groupScroller,
+              scroller: _sourceScroller,
               rightInset: widget.rightInset,
-              sourceKeys: _currentSourceKeys,
-              groupKeys: _currentGroupKeys,
-              sourceRowKey: _sourceRowKey,
-              groupRowKey: _groupRowKey,
+              sourceKeys: _sourceKeys,
             ),
-          ),
-        ),
-
-        // 选集列表（对齐 OHOS epRow: 固定 54dp 行高，44dp 净高）
-        if (visibleEps.isEmpty)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(12, 32, 12 + widget.rightInset, 32),
-              child: const Center(
-                child: Text('暂无数据', style: TextStyle(color: AppTheme.textMuted, fontSize: 13)),
-              ),
-            ),
-          )
-        else
-          SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (context, row) {
-                return Container(
-                  height: _epRowHeight,
-                  padding: EdgeInsets.fromLTRB(12, 4, 12 + widget.rightInset, 6),
-                  child: Row(
-                    children: [
-                      for (int col = 0; col < cols; col++) ...[
-                        if (col > 0) const SizedBox(width: AppTheme.spaceSm),
-                        Expanded(
-                          child: (row * cols + col < visibleEps.length)
-                              ? _buildEpisodeTile(
-                                  visibleEps[row * cols + col],
-                                  groupStart + (row * cols + col),
-                                  isWide,
-                                )
-                              : const SizedBox.shrink(),
-                        ),
-                      ],
-                    ],
-                  ),
-                );
-              },
-              childCount: rowCount,
-            ),
-          ),
-
-        // 底部留白，保证滑到底部时最后一排剧集不贴边
-        SliverToBoxAdapter(
-          child: SizedBox(
-            height: max(24.0, MediaQuery.paddingOf(context).bottom + 16.0),
-          ),
+            const SizedBox(height: 8),
+          ],
+          _buildEpisodeSection(),
+        ],
+        PlayRelatedSection(
+          related: widget.related,
+          relateLoading: widget.relateLoading,
+          relatedTitle: widget.relatedTitle,
+          isSplit: widget.isSplit,
+          rightInset: widget.rightInset,
+          onOpenRelated: widget.onOpenRelated,
+          onViewAllRelated: widget.onViewAllRelated,
         ),
       ],
     );

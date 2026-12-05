@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import '../../common/app_theme.dart';
+import '../../components/player/danmaku_status.dart';
 import '../../components/player/play_side_tabs.dart';
 import '../../models/film_models.dart';
 import '../../utils/breakpoint.dart';
 
-/// 现场播放页的主体布局（分屏与非分屏），对齐 PlayPage
+/// 播放页主体布局（分屏与非分屏），对齐 PlayPage / LivePlayPage
 class LivePlayBody extends StatelessWidget {
   final bool isSplit;
   final bool isFull;
@@ -28,6 +29,14 @@ class LivePlayBody extends StatelessWidget {
   final List<MovieBasicInfo> related;
   final void Function(MovieBasicInfo film) onOpenRelated;
   final String sourceName;
+  final String relatedTitle;
+  final bool canDanmaku;
+  final bool danmakuEnabled;
+  final DanmakuStatus? danmakuStatus;
+  final bool canCast;
+  final bool isCasting;
+  final VoidCallback? onToggleDanmaku;
+  final VoidCallback? onCast;
 
   const LivePlayBody({
     super.key,
@@ -39,9 +48,9 @@ class LivePlayBody extends StatelessWidget {
     required this.filmId,
     required this.picture,
     required this.name,
-    required this.subTitle,
-    required this.actor,
-    required this.plot,
+    this.subTitle = '',
+    this.actor = '',
+    this.plot = '',
     this.descriptor,
     required this.sources,
     required this.playingSourceId,
@@ -53,6 +62,14 @@ class LivePlayBody extends StatelessWidget {
     required this.related,
     required this.onOpenRelated,
     required this.sourceName,
+    this.relatedTitle = '相关推荐',
+    this.canDanmaku = false,
+    this.danmakuEnabled = true,
+    this.danmakuStatus,
+    this.canCast = false,
+    this.isCasting = false,
+    this.onToggleDanmaku,
+    this.onCast,
   });
 
   /// 横屏/平板专属侧边栏宽度计算，对齐 OHOS: min(360, max(280, windowWidth * 0.38))
@@ -85,6 +102,14 @@ class LivePlayBody extends StatelessWidget {
       columns: columns,
       onOpenRelated: onOpenRelated,
       sourceName: sourceName,
+      relatedTitle: relatedTitle,
+      canDanmaku: canDanmaku,
+      danmakuEnabled: danmakuEnabled,
+      danmakuStatus: danmakuStatus,
+      canCast: canCast,
+      isCasting: isCasting,
+      onToggleDanmaku: onToggleDanmaku,
+      onCast: onCast,
     );
   }
 
