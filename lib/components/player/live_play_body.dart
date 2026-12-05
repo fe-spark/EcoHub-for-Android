@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../common/app_theme.dart';
+import '../../components/player/danmaku_status.dart';
 import '../../components/player/play_side_tabs.dart';
 import '../../models/film_models.dart';
 import '../../utils/breakpoint.dart';
@@ -31,6 +32,7 @@ class LivePlayBody extends StatelessWidget {
   final String relatedTitle;
   final bool canDanmaku;
   final bool danmakuEnabled;
+  final DanmakuStatus? danmakuStatus;
   final bool canCast;
   final bool isCasting;
   final VoidCallback? onToggleDanmaku;
@@ -63,6 +65,7 @@ class LivePlayBody extends StatelessWidget {
     this.relatedTitle = '相关推荐',
     this.canDanmaku = false,
     this.danmakuEnabled = true,
+    this.danmakuStatus,
     this.canCast = false,
     this.isCasting = false,
     this.onToggleDanmaku,
@@ -102,6 +105,7 @@ class LivePlayBody extends StatelessWidget {
       relatedTitle: relatedTitle,
       canDanmaku: canDanmaku,
       danmakuEnabled: danmakuEnabled,
+      danmakuStatus: danmakuStatus,
       canCast: canCast,
       isCasting: isCasting,
       onToggleDanmaku: onToggleDanmaku,

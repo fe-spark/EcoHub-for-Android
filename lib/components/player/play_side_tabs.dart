@@ -4,6 +4,7 @@ import '../../models/film_models.dart';
 import '../empty_state.dart';
 import '../film_grid.dart';
 import '../loading_view.dart';
+import 'danmaku_status.dart';
 import 'play_detail_panel.dart';
 
 /// 播放页面侧边/底部切换面板（影视详情与相关推荐）
@@ -33,6 +34,7 @@ class PlaySideTabs extends StatelessWidget {
   final String relatedTitle;
   final bool canDanmaku;
   final bool danmakuEnabled;
+  final DanmakuStatus? danmakuStatus;
   final bool canCast;
   final bool isCasting;
   final VoidCallback? onToggleDanmaku;
@@ -65,6 +67,7 @@ class PlaySideTabs extends StatelessWidget {
     this.relatedTitle = '相关推荐',
     this.canDanmaku = false,
     this.danmakuEnabled = true,
+    this.danmakuStatus,
     this.canCast = false,
     this.isCasting = false,
     this.onToggleDanmaku,
@@ -124,12 +127,50 @@ class PlaySideTabs extends StatelessWidget {
     );
   }
 
+  Widget _buildDetailPanel({required bool enableTabJump}) {
+    return PlayDetailPanel(
+      filmId: filmId,
+      picture: picture,
+      name: name,
+      subTitle: subTitle,
+      actor: actor,
+      plot: plot,
+      sourceName: sourceName,
+      descriptor: descriptor,
+      sources: sources,
+      playingSourceId: playingSourceId,
+      viewingSourceId: viewingSourceId,
+      episodeIndex: episodeIndex,
+      isSplit: isSplit,
+      rightInset: rightInset,
+      canDanmaku: canDanmaku,
+      danmakuEnabled: danmakuEnabled,
+      danmakuStatus: danmakuStatus,
+      canCast: canCast,
+      isCasting: isCasting,
+      related: related,
+      relateLoading: relateLoading,
+      relatedTitle: relatedTitle,
+      onViewSource: onViewSource,
+      onSelectEpisode: onSelectEpisode,
+      onToggleDanmaku: onToggleDanmaku,
+      onCast: onCast,
+      onOpenRelated: onOpenRelated,
+      onViewAllRelated: enableTabJump ? () => onTabChange(1) : null,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    // 竖屏下隐藏顶部 Tab 栏以释放首屏高度，推荐流直接内嵌于面板底部
+    if (!isSplit) {
+      return _buildDetailPanel(enableTabJump: false);
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Tab Switcher
+        // Tab Switcher（仅横屏分屏侧边栏保留）
         Container(
           height: 44,
           padding: EdgeInsets.only(left: 12, right: 12 + rightInset),
@@ -143,36 +184,7 @@ class PlaySideTabs extends StatelessWidget {
         // Tab Contents
         Expanded(
           child: activeTab == 0
-              ? PlayDetailPanel(
-                  filmId: filmId,
-                  picture: picture,
-                  name: name,
-                  subTitle: subTitle,
-                  actor: actor,
-                  plot: plot,
-                  sourceName: sourceName,
-                  descriptor: descriptor,
-                  sources: sources,
-                  playingSourceId: playingSourceId,
-                  viewingSourceId: viewingSourceId,
-                  episodeIndex: episodeIndex,
-                  isSplit: isSplit,
-                  episodeColumns: null,
-                  rightInset: rightInset,
-                  canDanmaku: canDanmaku,
-                  danmakuEnabled: danmakuEnabled,
-                  canCast: canCast,
-                  isCasting: isCasting,
-                  related: related,
-                  relateLoading: relateLoading,
-                  relatedTitle: relatedTitle,
-                  onViewSource: onViewSource,
-                  onSelectEpisode: onSelectEpisode,
-                  onToggleDanmaku: onToggleDanmaku,
-                  onCast: onCast,
-                  onOpenRelated: onOpenRelated,
-                  onViewAllRelated: () => onTabChange(1),
-                )
+              ? _buildDetailPanel(enableTabJump: true)
               : _buildRelatedTab(),
         ),
       ],

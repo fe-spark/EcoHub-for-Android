@@ -1,26 +1,40 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../common/app_theme.dart';
+import 'danmaku_status.dart';
 import 'player_scale.dart';
 import 'player_speed.dart';
 
-/// 播放设置底卡：倍速、画面填充、静音。选完不关闭，便于一次改多项。
+/// 播放设置底卡：倍速、画面填充、静音与弹幕管理入口。选完不关闭，便于一次改多项。
 class PlayerSettingsSheet extends StatefulWidget {
   final double currentSpeed;
   final PlayerScaleMode scaleMode;
   final bool muted;
+  final bool canDanmaku;
+  final bool danmakuEnabled;
+  final DanmakuStatus? danmakuStatus;
+  final ValueListenable<DanmakuLoadState>? danmakuStateListenable;
+  final ValueListenable<bool>? danmakuEnabledListenable;
   final ValueChanged<double> onSelectSpeed;
   final ValueChanged<PlayerScaleMode> onSelectScale;
   final VoidCallback onToggleMute;
+  final VoidCallback? onOpenDanmaku;
 
   const PlayerSettingsSheet({
     super.key,
     required this.currentSpeed,
     required this.scaleMode,
     required this.muted,
+    this.canDanmaku = false,
+    this.danmakuEnabled = true,
+    this.danmakuStatus,
+    this.danmakuStateListenable,
+    this.danmakuEnabledListenable,
     required this.onSelectSpeed,
     required this.onSelectScale,
     required this.onToggleMute,
+    this.onOpenDanmaku,
   });
 
   static void show(
@@ -28,9 +42,15 @@ class PlayerSettingsSheet extends StatefulWidget {
     required double currentSpeed,
     required PlayerScaleMode scaleMode,
     required bool muted,
+    bool canDanmaku = false,
+    bool danmakuEnabled = true,
+    DanmakuStatus? danmakuStatus,
+    ValueListenable<DanmakuLoadState>? danmakuStateListenable,
+    ValueListenable<bool>? danmakuEnabledListenable,
     required ValueChanged<double> onSelectSpeed,
     required ValueChanged<PlayerScaleMode> onSelectScale,
     required VoidCallback onToggleMute,
+    VoidCallback? onOpenDanmaku,
   }) {
     showModalBottomSheet(
       context: context,
@@ -41,9 +61,15 @@ class PlayerSettingsSheet extends StatefulWidget {
         currentSpeed: currentSpeed,
         scaleMode: scaleMode,
         muted: muted,
+        canDanmaku: canDanmaku,
+        danmakuEnabled: danmakuEnabled,
+        danmakuStatus: danmakuStatus,
+        danmakuStateListenable: danmakuStateListenable,
+        danmakuEnabledListenable: danmakuEnabledListenable,
         onSelectSpeed: onSelectSpeed,
         onSelectScale: onSelectScale,
         onToggleMute: onToggleMute,
+        onOpenDanmaku: onOpenDanmaku,
       ),
     );
   }
@@ -63,6 +89,53 @@ class _PlayerSettingsSheetState extends State<PlayerSettingsSheet> {
     _speed = widget.currentSpeed;
     _scale = widget.scaleMode;
     _muted = widget.muted;
+  }
+
+  Widget _buildDanmakuRowContent(bool enabled, DanmakuStatus? status) {
+    final hasDot = enabled && status != null && status.tone != DanmakuStatusTone.none;
+    final label = !enabled
+        ? '已关闭'
+        : (status != null && status.shortLabel.isNotEmpty ? status.shortLabel : '已开启');
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        if (hasDot) ...[
+          DanmakuStatusDot(tone: status.tone),
+          const SizedBox(width: 6),
+        ],
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, color: Color(0xCCFFFFFF)),
+          ),
+        ),
+        const SizedBox(width: 4),
+        const Icon(Icons.chevron_right_rounded, size: 16, color: Colors.white54),
+      ],
+    );
+  }
+
+  Widget _buildDanmakuSummary(BuildContext context) {
+    final enabledListenable = widget.danmakuEnabledListenable;
+    final stateListenable = widget.danmakuStateListenable;
+    if (enabledListenable != null && stateListenable != null) {
+      return ValueListenableBuilder<bool>(
+        valueListenable: enabledListenable,
+        builder: (_, enabled, _) => ValueListenableBuilder<DanmakuLoadState>(
+          valueListenable: stateListenable,
+          builder: (_, state, _) => _buildDanmakuRowContent(enabled, state.status ?? widget.danmakuStatus),
+        ),
+      );
+    }
+    if (stateListenable != null) {
+      return ValueListenableBuilder<DanmakuLoadState>(
+        valueListenable: stateListenable,
+        builder: (_, state, _) => _buildDanmakuRowContent(widget.danmakuEnabled, state.status ?? widget.danmakuStatus),
+      );
+    }
+    return _buildDanmakuRowContent(widget.danmakuEnabled, widget.danmakuStatus);
   }
 
   @override
@@ -260,6 +333,40 @@ class _PlayerSettingsSheetState extends State<PlayerSettingsSheet> {
                   ),
                 ),
               ),
+              if (widget.canDanmaku && widget.onOpenDanmaku != null) ...[
+                const SizedBox(height: 10),
+                Material(
+                  color: const Color(0x14FFFFFF),
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    onTap: () {
+                      Navigator.pop(context);
+                      widget.onOpenDanmaku!();
+                    },
+                    borderRadius: BorderRadius.circular(14),
+                    child: SizedBox(
+                      height: 44,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.subtitles_outlined, size: 18, color: Colors.white),
+                            const SizedBox(width: 8),
+                            const Text(
+                              '弹幕与选片',
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Colors.white),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _buildDanmakuSummary(context),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

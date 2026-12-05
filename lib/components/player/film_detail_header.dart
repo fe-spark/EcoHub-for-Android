@@ -4,6 +4,7 @@ import '../../models/film_models.dart';
 import '../../utils/favorite_manager.dart';
 import '../../utils/format_util.dart';
 import '../film_detail_dialog.dart';
+import 'danmaku_status.dart';
 
 /// 播放页影片详情头部，对齐 OHOS `FilmDetailHeader`
 class FilmDetailHeader extends StatefulWidget {
@@ -18,6 +19,7 @@ class FilmDetailHeader extends StatefulWidget {
   final double rightInset;
   final bool canDanmaku;
   final bool danmakuEnabled;
+  final DanmakuStatus? danmakuStatus;
   final bool canCast;
   final bool isCasting;
   final VoidCallback? onToggleDanmaku;
@@ -36,6 +38,7 @@ class FilmDetailHeader extends StatefulWidget {
     this.rightInset = 0,
     this.canDanmaku = false,
     this.danmakuEnabled = true,
+    this.danmakuStatus,
     this.canCast = false,
     this.isCasting = false,
     this.onToggleDanmaku,
@@ -131,16 +134,6 @@ class _FilmDetailHeaderState extends State<FilmDetailHeader> {
     return raw.replaceAll(RegExp(r'\s*[，,、]\s*'), ' / ');
   }
 
-  String _summaryPreview() {
-    final plot = _cleanPlot();
-    if (plot.isNotEmpty) return plot.replaceAll(RegExp(r'\s+'), ' ').trim();
-    final actor = _actorText();
-    if (actor.isNotEmpty) return '主演：$actor';
-    final director = _directorText();
-    if (director.isNotEmpty) return '导演：$director';
-    return '';
-  }
-
   Future<void> _toggleFavorite() async {
     if (widget.filmId.isEmpty || widget.name.isEmpty) return;
     final desc = widget.descriptor;
@@ -177,13 +170,29 @@ class _FilmDetailHeaderState extends State<FilmDetailHeader> {
     );
   }
 
+  /// 仅展示单行元数据标签，简介收在详情弹窗内查看
+  String _compactMetaSummary() {
+    final tags = _metaTags();
+    return tags.isNotEmpty ? tags.join(' · ') : '';
+  }
+
+  Color _superscriptColor(DanmakuStatusTone? tone, bool active) {
+    if (tone == DanmakuStatusTone.error) return const Color(0xFFFF7875);
+    if (tone == DanmakuStatusTone.warn) return const Color(0xFFFFD666);
+    return active ? const Color(0xCCFA8C16) : AppTheme.textMuted;
+  }
+
   Widget _buildActionItem({
     required IconData icon,
     required String label,
     required bool active,
     required bool enabled,
+    DanmakuStatusTone? statusTone,
+    String statusSuffix = '',
     VoidCallback? onTap,
   }) {
+    final hasDot = statusTone != null && statusTone != DanmakuStatusTone.none;
+
     return Expanded(
       child: Opacity(
         opacity: enabled ? 1.0 : 0.4,
@@ -193,31 +202,66 @@ class _FilmDetailHeaderState extends State<FilmDetailHeader> {
             onTap: enabled ? onTap : null,
             borderRadius: BorderRadius.circular(AppTheme.radiusMd),
             child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
               decoration: BoxDecoration(
-                color: active ? AppTheme.accentSoft : Colors.transparent,
+                color: active ? AppTheme.accentSoft : AppTheme.bgCard,
                 borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                border: active
-                    ? Border.all(width: 0.5, color: const Color(0x59FA8C16))
-                    : null,
+                border: Border.all(
+                  width: 0.5,
+                  color: active ? const Color(0x59FA8C16) : AppTheme.border,
+                ),
               ),
-              child: Column(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (hasDot) ...[
+                    DanmakuStatusDot(tone: statusTone),
+                    const SizedBox(width: 5),
+                  ],
                   Icon(
                     icon,
-                    size: 20,
+                    size: 16,
                     color: active ? AppTheme.accent : AppTheme.textPrimary,
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: active ? FontWeight.bold : FontWeight.normal,
-                      color: active ? AppTheme.accent : AppTheme.textSecondary,
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: active ? FontWeight.bold : FontWeight.w500,
+                              color: active ? AppTheme.accent : AppTheme.textSecondary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (statusSuffix.isNotEmpty) ...[
+                          const SizedBox(width: 2),
+                          Flexible(
+                            child: Transform.translate(
+                              offset: const Offset(0, -4),
+                              child: Text(
+                                statusSuffix,
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: _superscriptColor(statusTone, active),
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                    maxLines: 1,
                   ),
                 ],
               ),
@@ -231,15 +275,14 @@ class _FilmDetailHeaderState extends State<FilmDetailHeader> {
   @override
   Widget build(BuildContext context) {
     final score = _scoreText();
-    final tags = _metaTags();
-    final preview = _summaryPreview();
+    final compactSummary = _compactMetaSummary();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // 1. 片名与详情入口行
         Padding(
-          padding: EdgeInsets.fromLTRB(12, 10, 12 + widget.rightInset, 6),
+          padding: EdgeInsets.fromLTRB(12, 8, 12 + widget.rightInset, 4),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -247,21 +290,21 @@ class _FilmDetailHeaderState extends State<FilmDetailHeader> {
                 child: Text(
                   widget.name,
                   style: const TextStyle(
-                    fontSize: 18,
+                    fontSize: 17,
                     fontWeight: FontWeight.bold,
                     color: AppTheme.textPrimary,
-                    height: 24 / 18,
+                    height: 22 / 17,
                   ),
-                  maxLines: 2,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               InkWell(
                 onTap: _openDialog,
                 borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 3, 2, 3),
+                  padding: const EdgeInsets.fromLTRB(4, 2, 2, 2),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -292,14 +335,14 @@ class _FilmDetailHeaderState extends State<FilmDetailHeader> {
                       const Text(
                         '详情',
                         style: TextStyle(
-                          fontSize: 14,
+                          fontSize: 13,
                           color: AppTheme.textSecondary,
                         ),
                       ),
                       const SizedBox(width: 2),
                       const Icon(
                         Icons.chevron_right_rounded,
-                        size: 16,
+                        size: 15,
                         color: AppTheme.textMuted,
                       ),
                     ],
@@ -310,90 +353,58 @@ class _FilmDetailHeaderState extends State<FilmDetailHeader> {
           ),
         ),
 
-        // 2. 元数据标签胶囊行
-        if (tags.isNotEmpty)
+        // 2. 单行元数据标签（点击弹出完整详情）
+        if (compactSummary.isNotEmpty)
           Padding(
-            padding: EdgeInsets.fromLTRB(12, 2, 12 + widget.rightInset, 8),
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: tags.map((tag) {
-                return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppTheme.bgCard,
-                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                    border: Border.all(width: 0.5, color: AppTheme.border),
-                  ),
-                  child: Text(
-                    tag,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppTheme.textSecondary,
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-
-        // 3. 剧情简介预览
-        if (preview.isNotEmpty)
-          Padding(
-            padding: EdgeInsets.fromLTRB(12, 2, 12 + widget.rightInset, 10),
+            padding: EdgeInsets.fromLTRB(12, 0, 12 + widget.rightInset, 8),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: _openDialog,
               child: Text(
-                preview,
+                compactSummary,
                 style: const TextStyle(
-                  fontSize: 13,
+                  fontSize: 12.5,
                   color: AppTheme.textSecondary,
-                  height: 20 / 13,
+                  height: 18 / 12.5,
                 ),
-                maxLines: 3,
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
           ),
 
-        // 4. 快捷操作卡片（弹幕、收藏、投屏）
+        // 3. 轻量横向操作条（弹幕、收藏、投屏）
         Padding(
-          padding: EdgeInsets.fromLTRB(12, 2, 12 + widget.rightInset, 12),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
-            decoration: BoxDecoration(
-              color: AppTheme.bgCard,
-              borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-              border: Border.all(width: 0.5, color: AppTheme.border),
-            ),
-            child: Row(
-              children: [
-                if (widget.canDanmaku)
-                  _buildActionItem(
-                    icon: Icons.subtitles_outlined,
-                    label: '弹幕',
-                    active: widget.danmakuEnabled,
-                    enabled: true,
-                    onTap: widget.onToggleDanmaku,
-                  ),
+          padding: EdgeInsets.fromLTRB(9, 0, 9 + widget.rightInset, 10),
+          child: Row(
+            children: [
+              if (widget.canDanmaku)
                 _buildActionItem(
-                  icon: _isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                  label: _isFav ? '已收藏' : '收藏',
-                  active: _isFav,
+                  icon: Icons.subtitles_outlined,
+                  label: '弹幕',
+                  active: widget.danmakuEnabled,
                   enabled: true,
-                  onTap: _toggleFavorite,
+                  statusTone: widget.danmakuEnabled ? widget.danmakuStatus?.tone : null,
+                  statusSuffix: !widget.danmakuEnabled
+                      ? '已关'
+                      : (widget.danmakuStatus?.shortLabel ?? ''),
+                  onTap: widget.onToggleDanmaku,
                 ),
-                _buildActionItem(
-                  icon: Icons.cast_rounded,
-                  label: widget.isCasting ? '投屏中' : '投屏',
-                  active: widget.isCasting,
-                  enabled: widget.canCast,
-                  onTap: widget.onCast,
-                ),
-              ],
-            ),
+              _buildActionItem(
+                icon: _isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                label: _isFav ? '已收藏' : '收藏',
+                active: _isFav,
+                enabled: true,
+                onTap: _toggleFavorite,
+              ),
+              _buildActionItem(
+                icon: Icons.cast_rounded,
+                label: widget.isCasting ? '投屏中' : '投屏',
+                active: widget.isCasting,
+                enabled: widget.canCast,
+                onTap: widget.onCast,
+              ),
+            ],
           ),
         ),
       ],

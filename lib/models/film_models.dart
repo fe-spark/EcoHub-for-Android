@@ -625,19 +625,66 @@ class SearchResult {
   });
 }
 
-/// GET /film/danmaku 响应顶层的 meta：本站和全网弹幕各多少条，全网弹幕拉取结果。
+/// 弹幕候选作品条目，对齐服务端 `DanmakuCandidate`
+class DanmakuCandidate {
+  final int animeId;
+  final String animeTitle;
+  final int episodeId;
+  final String episodeTitle;
+  final int episodeCount;
+
+  const DanmakuCandidate({
+    this.animeId = 0,
+    this.animeTitle = '',
+    this.episodeId = 0,
+    this.episodeTitle = '',
+    this.episodeCount = 0,
+  });
+
+  /// 按 animeId 优先、片名兜底匹配弹幕作品
+  bool matchesAnime({int animeId = 0, String animeTitle = ''}) {
+    if (this.animeId > 0 && animeId > 0) {
+      return this.animeId == animeId;
+    }
+    return animeTitle.isNotEmpty && this.animeTitle == animeTitle;
+  }
+
+  static DanmakuCandidate? fromJson(dynamic json) {
+    if (json is! Map) return null;
+    final title = '${json['animeTitle'] ?? ''}'.trim();
+    final epId = DanmakuMeta._toInt(json['episodeId']);
+    if (title.isEmpty && epId <= 0) return null;
+    return DanmakuCandidate(
+      animeId: DanmakuMeta._toInt(json['animeId']),
+      animeTitle: title,
+      episodeId: epId,
+      episodeTitle: '${json['episodeTitle'] ?? ''}'.trim(),
+      episodeCount: DanmakuMeta._toInt(json['episodeCount']),
+    );
+  }
+}
+
+/// GET /film/danmaku 响应顶层的 meta：本站和全网弹幕各多少条，全网弹幕拉取结果及候选作品。
 /// networkStatus 取值：disabled / ok / empty / error，与网页端一致。
 class DanmakuMeta {
   final int local;
   final int network;
   final String networkStatus;
   final String networkReason;
+  final bool networkCached;
+  final int matchedAnimeId;
+  final String matchedAnime;
+  final List<DanmakuCandidate> candidates;
 
   const DanmakuMeta({
     this.local = 0,
     this.network = 0,
     this.networkStatus = '',
     this.networkReason = '',
+    this.networkCached = false,
+    this.matchedAnimeId = 0,
+    this.matchedAnime = '',
+    this.candidates = const [],
   });
 
   static int _toInt(dynamic v) {
@@ -647,12 +694,26 @@ class DanmakuMeta {
 
   static DanmakuMeta? fromJson(dynamic json) {
     if (json is! Map) return null;
+    final rawList = json['candidates'];
+    final candidates = <DanmakuCandidate>[];
+    if (rawList is List) {
+      for (final item in rawList) {
+        final parsed = DanmakuCandidate.fromJson(item);
+        if (parsed != null && parsed.episodeId > 0) {
+          candidates.add(parsed);
+        }
+      }
+    }
     return DanmakuMeta(
       // 与弹幕条目一样宽松解析：数字和数字字符串都接受，非法值按 0 处理
       local: _toInt(json['local']),
       network: _toInt(json['network']),
       networkStatus: '${json['networkStatus'] ?? ''}',
       networkReason: '${json['networkReason'] ?? ''}',
+      networkCached: json['networkCached'] == true,
+      matchedAnimeId: _toInt(json['matchedAnimeId']),
+      matchedAnime: '${json['matchedAnime'] ?? ''}'.trim(),
+      candidates: candidates,
     );
   }
 }

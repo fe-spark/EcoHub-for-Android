@@ -23,6 +23,7 @@ import 'package:ecohub_android/components/film_card.dart';
 import 'package:ecohub_android/components/film_grid.dart';
 import 'package:ecohub_android/components/film_row.dart';
 import 'package:ecohub_android/components/player/play_detail_panel.dart';
+import 'package:ecohub_android/components/player/play_side_tabs.dart';
 import 'package:ecohub_android/components/player/video_player_widget.dart';
 import 'package:ecohub_android/components/player/player_skin_view.dart';
 import 'package:ecohub_android/components/player/player_video_surface.dart';
@@ -918,24 +919,26 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       await tester.pumpAndSettle();
 
-      final portraitGroup0 = tester.getTopLeft(find.text('1-100'));
-      expect(portraitGroup0.dx, greaterThan(0));
+      final portraitEp0 = tester.getTopLeft(find.text('第1集'));
+      expect(portraitEp0.dx, greaterThan(0));
 
       // Now rotate to landscape
       tester.view.physicalSize = const Size(890, 390);
       await tester.pumpAndSettle();
 
-      final rotatedGroup0 = tester.getTopLeft(find.text('1-100'));
       final rotatedSource0 = tester.getTopLeft(find.text('默认源'));
+      final rotatedEp0Chip = tester.getTopLeft(
+        find.ancestor(of: find.text('第1集'), matching: find.byType(InkWell)).first,
+      );
 
       // Both should be left-aligned in the flex: 5 panel (starting at ~519.2)
-      // group0 text is at 519.2 + 12 (padding) + 14 (chip padding) = 545.2
-      // source0 text is at 519.2 + 12 (padding) + 14 (chip padding) = 545.2
-      expect(rotatedGroup0.dx, closeTo(545.2, 1.0));
-      expect(rotatedSource0.dx, closeTo(545.2, 1.0));
+      // source0 text is at 519.2 + 12 (list padding) + 12 (chip padding) = 543.2
+      // ep0 chip container is at 519.2 + 12 (list padding) = 531.2
+      expect(rotatedSource0.dx, closeTo(543.2, 2.0));
+      expect(rotatedEp0Chip.dx, closeTo(531.2, 1.0));
     });
 
-    testWidgets('PlayDetailPanel renders tags, plot, action bar, episode count badge, reverse toggle and related row', (tester) async {
+    testWidgets('PlayDetailPanel renders compact header, source strip, quick episodes, episode sheet and related row', (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -991,19 +994,17 @@ void main() {
       expect(find.text('早春晴朗'), findsOneWidget);
       expect(find.text('8.6分'), findsOneWidget);
       expect(find.text('详情'), findsOneWidget);
-      expect(find.text('2026'), findsOneWidget);
-      expect(find.text('中国大陆'), findsOneWidget);
-      expect(find.text('剧情'), findsOneWidget);
-      expect(find.text('爱情'), findsOneWidget);
-      expect(find.text('一段关于成长与坚守的故事简介。'), findsOneWidget);
+      expect(find.text('2026 · 中国大陆 · 剧情 · 爱情'), findsOneWidget);
+      expect(find.textContaining('一段关于成长与坚守的故事简介。'), findsNothing);
       expect(find.text('弹幕'), findsOneWidget);
       expect(find.text('收藏'), findsOneWidget);
       expect(find.text('投屏'), findsOneWidget);
-      expect(find.text('播放源'), findsOneWidget);
+      expect(find.text('播放源'), findsNothing);
       expect(find.text('热播4K'), findsOneWidget);
       expect(find.text('4'), findsOneWidget);
       expect(find.text('选集'), findsOneWidget);
-      expect(find.text('正序'), findsOneWidget);
+      expect(find.text('全部'), findsOneWidget);
+      expect(tester.getBottomRight(find.text('全部')).dx, greaterThan(330));
       expect(find.text('更新至4集'), findsOneWidget);
       expect(find.text('相关推荐'), findsOneWidget);
       expect(find.text('关联影片A'), findsOneWidget);
@@ -1017,24 +1018,37 @@ void main() {
       expect(danmakuToggled, isTrue);
       expect(castTapped, isTrue);
 
-      // 点击「详情」弹出详细信息弹层
+      // 点击「详情」弹出详细信息弹层（在弹窗内可看到完整简介）
       await tester.tap(find.text('详情'));
       await tester.pumpAndSettle();
       expect(find.text('详细信息'), findsOneWidget);
+      expect(find.text('一段关于成长与坚守的故事简介。'), findsOneWidget);
       await tester.tap(find.text('我知道了'));
       await tester.pumpAndSettle();
 
-      // 切换为逆序后，第一项为第4集（原索引 3）
+      // 点击「全部」弹出半屏选集抽屉并切换为逆序
+      await tester.tap(find.text('全部'));
+      await tester.pumpAndSettle();
+      expect(find.text('全部选集'), findsOneWidget);
+      expect(tester.getCenter(find.byIcon(Icons.close_rounded)).dx, greaterThan(330));
+      expect(find.text('正序'), findsOneWidget);
+
       await tester.tap(find.text('正序'));
       await tester.pumpAndSettle();
       expect(find.text('逆序'), findsOneWidget);
-      final ep4Pos = tester.getTopLeft(find.text('第4集'));
-      final ep1Pos = tester.getTopLeft(find.text('第1集'));
+
+      // 在抽屉网格内找到第4集（排在第1集之前）并点击选集
+      final sheetEp4 = find.text('第4集').last;
+      final sheetEp1 = find.text('第1集').last;
+      final ep4Pos = tester.getTopLeft(sheetEp4);
+      final ep1Pos = tester.getTopLeft(sheetEp1);
       expect(ep4Pos.dy <= ep1Pos.dy, isTrue);
       expect(ep4Pos.dx < ep1Pos.dx || ep4Pos.dy < ep1Pos.dy, isTrue);
 
-      await tester.tap(find.text('第4集'));
+      await tester.tap(sheetEp4);
+      await tester.pumpAndSettle();
       expect(selectedOrigIndex, 3);
+      expect(find.text('全部选集'), findsNothing);
     });
 
     testWidgets('PlayDetailPanel precisely centers selected source chip on initial entry and clicks in split', (tester) async {
@@ -1384,7 +1398,7 @@ void main() {
       expect(buttonPos.dx, closeTo(1024.0 - 40.0, 0.01));
     });
 
-    testWidgets('PlayDetailPanel uses 3 columns when isSplit is true on wide screens', (tester) async {
+    testWidgets('PlayEpisodeSheet uses 3 columns when isSplit is true and 4 columns in portrait with wide ratio guard', (tester) async {
       tester.view.physicalSize = const Size(1024, 466);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -1396,7 +1410,10 @@ void main() {
           id: 's1',
           sourceId: 'src_1',
           name: '默认源',
-          linkList: List.generate(10, (i) => MovieUrlInfo(episode: '第${i + 1}集', link: 'url$i')),
+          linkList: [
+            ...List.generate(9, (i) => MovieUrlInfo(episode: '第${i + 1}集', link: 'url$i')),
+            MovieUrlInfo(episode: '第10集(超长特别修复版)', link: 'url9'),
+          ],
         ),
       ];
 
@@ -1425,17 +1442,120 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Check episode 1, 2, 3 positions - row 1 should contain 3 columns
-      final ep1 = tester.getTopLeft(find.text('第1集'));
-      final ep2 = tester.getTopLeft(find.text('第2集'));
-      final ep3 = tester.getTopLeft(find.text('第3集'));
-      final ep4 = tester.getTopLeft(find.text('第4集'));
+      await tester.tap(find.text('全部'));
+      await tester.pumpAndSettle();
 
-      // ep1, ep2, ep3 are in the same horizontal row (same dy)
+      // 分屏抽屉下前3集在同一行，第4集换行（3列）
+      final ep1 = tester.getTopLeft(find.text('第1集').last);
+      final ep2 = tester.getTopLeft(find.text('第2集').last);
+      final ep3 = tester.getTopLeft(find.text('第3集').last);
+      final ep4 = tester.getTopLeft(find.text('第4集').last);
+
       expect(ep1.dy, equals(ep2.dy));
       expect(ep2.dy, equals(ep3.dy));
-      // ep4 is wrapped to the next row (greater dy)
       expect(ep4.dy, greaterThan(ep1.dy));
+
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      // 竖屏下即便包含1个超长标题（占比10% < 30%），仍保持4列紧凑网格
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PlayDetailPanel(
+              filmId: '1',
+              name: '测试影片标题',
+              sources: sources,
+              playingSourceId: 's1',
+              viewingSourceId: 's1',
+              episodeIndex: 0,
+              isSplit: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('全部'));
+      await tester.pumpAndSettle();
+
+      final pEp1 = tester.getTopLeft(find.text('第1集').last);
+      final pEp4 = tester.getTopLeft(find.text('第4集').last);
+      final pEp5 = tester.getTopLeft(find.text('第5集').last);
+      expect(pEp1.dy, equals(pEp4.dy));
+      expect(pEp5.dy, greaterThan(pEp1.dy));
+    });
+
+    testWidgets('PlaySideTabs hides top tab bar in portrait and keeps it in landscape split', (tester) async {
+      final sources = [
+        PlaySource(
+          id: 's1',
+          sourceId: 'src_1',
+          name: '默认源',
+          linkList: List.generate(3, (i) => MovieUrlInfo(episode: '第${i + 1}集', link: 'url$i')),
+        ),
+      ];
+      final related = [
+        MovieBasicInfo(id: 99, name: '关联影片A', year: '2026', cName: '悬疑'),
+      ];
+
+      // 竖屏（isSplit = false）：不渲染顶部影视Tab
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PlaySideTabs(
+              activeTab: 0,
+              onTabChange: (_) {},
+              filmId: '1',
+              picture: '',
+              name: '测试影片',
+              sources: sources,
+              playingSourceId: 's1',
+              viewingSourceId: 's1',
+              episodeIndex: 0,
+              isSplit: false,
+              onViewSource: (_) {},
+              onSelectEpisode: (_, _) {},
+              relateLoading: false,
+              related: related,
+              columns: 3,
+              onOpenRelated: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('影视'), findsNothing);
+      expect(find.text('相关推荐'), findsOneWidget);
+
+      // 横屏分屏（isSplit = true）：保留顶部「影视 / 相关推荐」Tab 栏
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PlaySideTabs(
+              activeTab: 0,
+              onTabChange: (_) {},
+              filmId: '1',
+              picture: '',
+              name: '测试影片',
+              sources: sources,
+              playingSourceId: 's1',
+              viewingSourceId: 's1',
+              episodeIndex: 0,
+              isSplit: true,
+              onViewSource: (_) {},
+              onSelectEpisode: (_, _) {},
+              relateLoading: false,
+              related: related,
+              columns: 2,
+              onOpenRelated: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('影视'), findsOneWidget);
     });
 
     testWidgets('Split mode video back button stays at edge when cutout is on right', (tester) async {

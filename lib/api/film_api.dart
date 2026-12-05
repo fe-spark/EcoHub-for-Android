@@ -175,19 +175,23 @@ class FilmApi {
     }
     return [];
   }
-  /// 获取指定影片分集弹幕列表及响应顶层的 meta，对齐 OHOS FilmApi.getDanmaku。
-  /// 接口返回失败码时抛出异常（消息为服务端 msg），由调用方转成弹幕加载状态。
+  /// 获取指定影片分集弹幕列表及响应顶层的 meta，对齐 OHOS / Web 端。
+  /// 支持传入手动指定的 animeId / animeTitle；接口返回失败码时抛出异常。
   static Future<({List<DanmakuComment> list, DanmakuMeta? meta})> getDanmaku(
     String mid,
     int episode,
-    String title,
-  ) async {
+    String title, {
+    int animeId = 0,
+    String animeTitle = '',
+  }) async {
     if (!ServerCompat.instance.canDanmaku || mid.trim().isEmpty) return (list: <DanmakuComment>[], meta: null);
-    final params = {
+    final params = <String, dynamic>{
       'mid': mid,
       'episode': episode,
       'title': title,
     };
+    if (animeId > 0) params['animeId'] = animeId;
+    if (animeTitle.trim().isNotEmpty) params['animeTitle'] = animeTitle.trim();
     final res = await HttpClient.instance.get(ServerCompat.instance.endpoint(ApiEndpoint.danmaku), params: params, timeoutMs: 10000);
     if (res.code != 0 && res.code != 1) throw Exception(res.msg);
     final list = <DanmakuComment>[];

@@ -161,9 +161,11 @@ class PlayerBottomBar extends StatefulWidget {
   final bool hasNext;
   final VoidCallback? onNext;
   final bool canDanmaku;
+  final bool danmakuEnabled;
 
   /// 弹幕加载状态：宽控制条在中间显示文字和状态点
   final DanmakuStatus? danmakuStatus;
+  final VoidCallback? onDanmakuTap;
   final String castDeviceName;
   final VoidCallback onTogglePlay;
   final VoidCallback onToggleFull;
@@ -194,7 +196,9 @@ class PlayerBottomBar extends StatefulWidget {
     this.hasNext = false,
     this.onNext,
     this.canDanmaku = false,
+    this.danmakuEnabled = true,
     this.danmakuStatus,
+    this.onDanmakuTap,
     this.castDeviceName = '',
     required this.onTogglePlay,
     required this.onToggleFull,
@@ -293,7 +297,16 @@ class _PlayerBottomBarState extends State<PlayerBottomBar> {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final status = widget.canDanmaku ? widget.danmakuStatus : null;
+          final status = !widget.canDanmaku
+              ? null
+              : (widget.danmakuEnabled
+                  ? widget.danmakuStatus
+                  : const DanmakuStatus(
+                      placeholder: '弹幕已关闭',
+                      title: '弹幕已关闭',
+                      shortLabel: '已关闭',
+                      tone: DanmakuStatusTone.none,
+                    ));
           final showStatusText = status != null && constraints.maxWidth >= 560;
 
           return Column(
@@ -332,20 +345,32 @@ class _PlayerBottomBarState extends State<PlayerBottomBar> {
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Row(
-                          key: const ValueKey('danmaku-status'),
-                          children: [
-                            DanmakuStatusDot(tone: status.tone),
-                            if (status.tone != DanmakuStatusTone.none) const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                status.placeholder,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: widget.onDanmakuTap,
+                          child: Row(
+                            key: const ValueKey('danmaku-status'),
+                            children: [
+                              DanmakuStatusDot(tone: status.tone),
+                              if (status.tone != DanmakuStatusTone.none) const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  status.placeholder,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: Colors.white.withValues(alpha: 0.65), fontSize: 12),
+                                ),
                               ),
-                            ),
-                          ],
+                              if (widget.onDanmakuTap != null) ...[
+                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 14,
+                                  color: Colors.white.withValues(alpha: 0.55),
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
                       ),
                     )

@@ -29,7 +29,9 @@ class PlayerSkinView extends StatelessWidget {
   final bool hasPrev;
   final bool hasNext;
   final bool canDanmaku;
+  final bool danmakuEnabled;
   final DanmakuStatus? danmakuStatus;
+  final VoidCallback? onDanmakuTap;
   final PlayerPanState panState;
   final double topInset;
   final double leftInset;
@@ -75,7 +77,9 @@ class PlayerSkinView extends StatelessWidget {
     this.hasPrev = false,
     this.hasNext = false,
     this.canDanmaku = false,
+    this.danmakuEnabled = true,
     this.danmakuStatus,
+    this.onDanmakuTap,
     this.panState = const PlayerPanState(),
     this.topInset = 0,
     this.leftInset = 0,
@@ -265,7 +269,9 @@ class PlayerSkinView extends StatelessWidget {
             hasNext: hasNext,
             onNext: onNext,
             canDanmaku: canDanmaku,
+            danmakuEnabled: danmakuEnabled,
             danmakuStatus: danmakuStatus,
+            onDanmakuTap: onDanmakuTap,
             castDeviceName: castDeviceName,
             onTogglePlay: onTogglePlay,
             onToggleFull: onToggleFull,
