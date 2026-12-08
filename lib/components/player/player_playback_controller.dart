@@ -6,9 +6,18 @@ import 'player_speed.dart';
 import 'player_scale.dart';
 import 'player_stall_watcher.dart';
 import 'player_device_control_mixin.dart';
+import 'player_hud_tip_mixin.dart';
+import 'player_view_fallback.dart';
 
 /// 播放器会话与播放状态控制器，管理生命周期、缓冲检测与控制指令
-class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMixin {
+class PlayerPlaybackController extends ChangeNotifier
+    with PlayerDeviceControlMixin, PlayerHudTipMixin {
+  final VideoControllerFactory _controllerFactory;
+
+  PlayerPlaybackController({
+    @visibleForTesting VideoControllerFactory? controllerFactory,
+  }) : _controllerFactory = controllerFactory ?? PlayerViewFallback.defaultFactory;
+
   VideoPlayerController? _controller;
   VideoPlayerController? get controller => _controller;
 
@@ -20,8 +29,6 @@ class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMi
   bool get isOpening => _isOpening;
   bool _isCompleted = false;
   bool get isCompleted => _isCompleted;
-  bool _isDragging = false;
-  bool get isDragging => _isDragging;
   bool _isSeeking = false;
   bool get isSeeking => _isSeeking;
   bool _playRequested = false;
@@ -37,24 +44,22 @@ class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMi
   Duration get totalDuration => _totalDuration;
   double get totalDurationSec => _totalDuration.inMilliseconds / 1000.0;
 
-  Duration? _dragPreviewPosition;
-  Duration? get dragPreviewPosition => _dragPreviewPosition;
-  Duration get displayPosition => _dragPreviewPosition ?? _currentPosition;
+  Duration get displayPosition => dragPreviewPosition ?? _currentPosition;
 
   double _currentSpeed = PlayerSpeed.defaultRate;
   double get currentSpeed => _currentSpeed;
-  bool _showHud = true;
-  bool get showHud => _showHud;
-  PlayerPanState _panState = const PlayerPanState();
-  PlayerPanState get panState => _panState;
   PlayerScaleMode _scaleMode = PlayerScale.defaultMode;
   PlayerScaleMode get scaleMode => _scaleMode;
 
-  final PlayerStallWatcher watcher = PlayerStallWatcher();
   int _initSessionId = 0;
   int get initSessionId => _initSessionId;
   bool _hasSeekedInitial = false;
   int _lastPersistMs = 0;
+  String _lastVideoUrl = '';
+  double _lastInitialTime = 0;
+  VideoViewType _activeViewType = VideoViewType.textureView;
+  @visibleForTesting
+  VideoViewType get activeViewType => _activeViewType;
 
   VoidCallback? onEnded;
   void Function(double current, double duration)? onProgress;
@@ -62,7 +67,32 @@ class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMi
 
   bool get isReady => _controller != null && _controller!.value.isInitialized && !_isOpening;
 
+  @override
+  bool get isPlayingAndActive => _isPlaying && !_isCompleted;
+
+  @override
+  bool get canAutoHideHud => _isPlaying && !_isCompleted && _errorText.isEmpty && !isDragging;
+
   void _safeSetWakelock(bool enable) => safeSetWakelock(enable);
+
+  Future<void> _detachAndDisposeController({
+    bool pauseFirst = true,
+    bool awaitDispose = false,
+  }) async {
+    final stale = _controller;
+    _controller = null;
+    if (stale == null) return;
+    stale.removeListener(_onControllerUpdate);
+    if (awaitDispose) {
+      if (pauseFirst) {
+        try { await stale.pause(); } catch (_) {}
+      }
+      try { await stale.dispose(); } catch (_) {}
+    } else {
+      if (pauseFirst) stale.pause().catchError((_) {});
+      stale.dispose().catchError((_) {});
+    }
+  }
 
   void _handleOpenTimeout(int sessionId) {
     if (sessionId != _initSessionId || !_isOpening) return;
@@ -72,10 +102,7 @@ class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMi
     _isBuffering = false;
     _playRequested = false;
     _errorText = '视频打开超时(${PlayerStallWatcher.openTimeoutMs ~/ 1000}s)';
-    final stale = _controller;
-    _controller = null;
-    stale?.removeListener(_onControllerUpdate);
-    stale?.dispose().catchError((_) {});
+    _detachAndDisposeController(pauseFirst: false);
     notifyListeners();
     onStateChanged?.call();
   }
@@ -117,16 +144,14 @@ class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMi
     final sessionId = ++_initSessionId;
     watcher.dispose();
 
-    final oldController = _controller;
-    _controller = null;
-    oldController?.removeListener(_onControllerUpdate);
-    try { await oldController?.pause(); } catch (_) {}
-    try { await oldController?.dispose(); } catch (_) {}
+    await _detachAndDisposeController(awaitDispose: true);
 
     if (sessionId != _initSessionId) return;
     _hasSeekedInitial = false;
 
     final url = videoUrl.trim();
+    _lastVideoUrl = url;
+    _lastInitialTime = initialTime;
     if (url.isEmpty) {
       watcher.clearOpenWatch();
       _isOpening = false;
@@ -145,7 +170,7 @@ class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMi
     _playRequested = autoPlay;
     _isCompleted = false;
     _errorText = '';
-    _showHud = true;
+    setShowHudInternal(true);
     notifyListeners();
     onStateChanged?.call();
 
@@ -153,15 +178,16 @@ class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMi
       _handleOpenTimeout(sessionId);
     }, isOpening: true);
 
-    VideoPlayerController? newController;
     try {
-      newController = VideoPlayerController.networkUrl(Uri.parse(url));
-      await newController.initialize();
-      if (sessionId != _initSessionId) {
-        newController.dispose().catchError((_) {});
-        return;
-      }
+      final opened = await PlayerViewFallback.openController(
+        uri: Uri.parse(url),
+        factory: _controllerFactory,
+        isStale: () => sessionId != _initSessionId,
+      );
+      if (opened == null || sessionId != _initSessionId) return;
 
+      final newController = opened.controller;
+      _activeViewType = opened.viewType;
       watcher.clearOpenWatch();
       newController.addListener(_onControllerUpdate);
       _controller = newController;
@@ -194,16 +220,43 @@ class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMi
       }
     } catch (e) {
       watcher.clearOpenWatch();
-      newController?.dispose().catchError((_) {});
-      if (_controller == newController) _controller = null;
+      await _detachAndDisposeController(pauseFirst: false);
       _handleInitFailure(sessionId, e);
     }
+  }
+
+  void _handleRuntimePlayerError(String desc) {
+    if (_lastVideoUrl.isNotEmpty &&
+        PlayerViewFallback.shouldFallback(desc, currentViewType: _activeViewType)) {
+      PlayerViewFallback.markPreferPlatformView();
+      final resumeSec = _currentPosition.inSeconds > 0
+          ? _currentPosition.inSeconds.toDouble()
+          : _lastInitialTime;
+      final shouldPlay = _playRequested || _isPlaying;
+      initPlayer(_lastVideoUrl, initialTime: resumeSec, autoPlay: shouldPlay);
+      return;
+    }
+    watcher.clearOpenWatch();
+    watcher.clearSeekWatch();
+    watcher.clearHide();
+    _safeSetWakelock(false);
+    _isOpening = false;
+    _isBuffering = false;
+    _isPlaying = false;
+    _playRequested = false;
+    _errorText = '视频加载失败: $desc';
+    notifyListeners();
+    onStateChanged?.call();
   }
 
   void _onControllerUpdate() {
     final c = _controller;
     if (c == null) return;
     final value = c.value;
+    if (value.hasError) {
+      _handleRuntimePlayerError(value.errorDescription ?? '播放异常');
+      return;
+    }
     final playing = value.isPlaying;
     final buffering = value.isBuffering;
     final pos = value.position;
@@ -211,7 +264,7 @@ class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMi
     final completed = dur.inSeconds > 0 && pos >= dur && !buffering;
 
     if ((playing || pos > Duration.zero) && _isOpening) _isOpening = false;
-    if (_isDragging || _isSeeking) {
+    if (isDragging || _isSeeking) {
       if (dur != _totalDuration || buffering != _isBuffering) {
         _totalDuration = dur;
         _isBuffering = buffering;
@@ -240,7 +293,7 @@ class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMi
       watcher.clearSeekWatch();
 
       final now = DateTime.now().millisecondsSinceEpoch;
-      if (onProgress != null && dur.inSeconds > 0 && _dragPreviewPosition == null) {
+      if (onProgress != null && dur.inSeconds > 0 && dragPreviewPosition == null) {
         if (completed || now - _lastPersistMs >= PlayerStallWatcher.progressPersistMs) {
           _lastPersistMs = now;
           onProgress!(pos.inSeconds.toDouble(), dur.inSeconds.toDouble());
@@ -250,22 +303,6 @@ class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMi
       onStateChanged?.call();
       if (justCompleted) onEnded?.call();
     }
-  }
-
-  void armHideHud() {
-    watcher.armHide(() {
-      if (_isPlaying && !_isCompleted && _panState.kind == PlayerTipKind.none && !_isDragging) {
-        _showHud = false;
-        notifyListeners();
-      }
-    }, canHide: _isPlaying && !_isCompleted && _errorText.isEmpty && !_isDragging);
-  }
-
-  void toggleHud() {
-    if (_panState.kind != PlayerTipKind.none) return;
-    _showHud = !_showHud;
-    _showHud ? armHideHud() : watcher.clearHide();
-    notifyListeners();
   }
 
   void togglePlay() {
@@ -278,7 +315,7 @@ class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMi
       _isCompleted = false;
       _playRequested = true;
       _isPlaying = true;
-      _showHud = true;
+      setShowHudInternal(true);
       armHideHud();
       notifyListeners();
       return;
@@ -289,7 +326,7 @@ class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMi
       _safeSetWakelock(false);
       _isPlaying = false;
       _isBuffering = false;
-      _showHud = true;
+      setShowHudInternal(true);
       watcher.clearHide();
     } else {
       _playRequested = true;
@@ -339,11 +376,7 @@ class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMi
     _isOpening = false;
     _isCompleted = false;
     _errorText = '';
-    final old = _controller;
-    _controller = null;
-    old?.removeListener(_onControllerUpdate);
-    old?.pause().catchError((_) {});
-    old?.dispose().catchError((_) {});
+    _detachAndDisposeController();
     notifyListeners();
   }
 
@@ -353,7 +386,7 @@ class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMi
     _isPlaying = false;
     _playRequested = false;
     _isBuffering = false;
-    _showHud = true;
+    setShowHudInternal(true);
     watcher.clearHide();
     notifyListeners();
   }
@@ -380,11 +413,7 @@ class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMi
     watcher.clearSeekWatch();
     watcher.clearHide();
     _safeSetWakelock(false);
-    final old = _controller;
-    _controller = null;
-    old?.removeListener(_onControllerUpdate);
-    old?.pause().catchError((_) {});
-    old?.dispose().catchError((_) {});
+    _detachAndDisposeController();
     _isPlaying = false;
     _playRequested = false;
     _isBuffering = false;
@@ -400,8 +429,7 @@ class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMi
     final c = _controller;
     if (c == null || !c.value.isInitialized) return;
     final wasPlaying = _isPlaying || _playRequested;
-    _dragPreviewPosition = null;
-    _isDragging = false;
+    clearDragPreviewInternal();
     _currentPosition = target;
     _isSeeking = true;
 
@@ -458,42 +486,12 @@ class PlayerPlaybackController extends ChangeNotifier with PlayerDeviceControlMi
     }
   }
 
-  void setDragPreview(Duration? preview) {
-    _dragPreviewPosition = preview;
-    _isDragging = preview != null;
-    _showHud = true;
-    watcher.clearHide();
-    notifyListeners();
-  }
-
-  void setPanState(PlayerPanState state) {
-    _panState = state;
-    state.kind != PlayerTipKind.none ? watcher.clearHide() : armHideHud();
-    notifyListeners();
-  }
-
-  void showTransient(PlayerPanState state) {
-    _panState = state;
-    watcher.clearHide();
-    watcher.showTip(() {
-      if (_panState.kind == state.kind) {
-        _panState = const PlayerPanState(kind: PlayerTipKind.none);
-        armHideHud();
-        notifyListeners();
-      }
-    });
-    notifyListeners();
-  }
-
   @override
   void dispose() {
     _initSessionId++;
     watcher.dispose();
     resetDeviceControl();
-    final c = _controller;
-    _controller = null;
-    c?.removeListener(_onControllerUpdate);
-    c?.dispose();
+    _detachAndDisposeController(pauseFirst: false);
     super.dispose();
   }
 }
