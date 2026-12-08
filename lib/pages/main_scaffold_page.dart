@@ -11,7 +11,8 @@ import '../components/notice_dialog.dart';
 import '../components/version_update_dialog.dart';
 import '../components/loading_view.dart';
 import 'recommend_tab.dart';
-import 'daily_updates_tab.dart';
+import 'charts_tab.dart';
+import 'library_tab.dart';
 import 'profile_tab.dart';
 
 /// 主框架脚手架页面
@@ -45,7 +46,10 @@ class _MainScaffoldPageState extends State<MainScaffoldPage> with WidgetsBinding
   String _currentNoticeKey = '';
   bool _hasAppUpdate = false;
   bool _showUpdateDialog = false;
-  final List<bool> _tabReady = [true, false, false];
+  final List<bool> _tabReady = [true, false, false, false];
+  int _libraryTargetPid = 0;
+  String _libraryTargetCategory = '';
+  int _libraryTargetToken = 0;
 
   @override
   void initState() {
@@ -197,6 +201,16 @@ class _MainScaffoldPageState extends State<MainScaffoldPage> with WidgetsBinding
     });
   }
 
+  void _openLibrary(int pid, [String category = '']) {
+    setState(() {
+      _libraryTargetPid = pid > 0 ? pid : 0;
+      _libraryTargetCategory = pid > 0 ? category : '';
+      _libraryTargetToken++;
+      _currentTabIndex = 2;
+      _tabReady[2] = true;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final showNoticeOverlay = _showNotice && _ready && _siteOpen;
@@ -216,14 +230,28 @@ class _MainScaffoldPageState extends State<MainScaffoldPage> with WidgetsBinding
                       RecommendTab(
                         siteName: _siteName,
                         onOpenSearch: () => Navigator.pushNamed(context, '/search'),
+                        onOpenLibrary: (pid, category) => _openLibrary(pid, category),
+                        onOpenCharts: () => _selectTab(1),
                       )
                     else
                       const SizedBox.shrink(),
                     if (_tabReady[1])
-                      const DailyUpdatesTab()
+                      ChartsTab(
+                        onOpenSearch: () => Navigator.pushNamed(context, '/search'),
+                        onOpenLibrary: (pid) => _openLibrary(pid),
+                      )
                     else
                       const SizedBox.shrink(),
                     if (_tabReady[2])
+                      LibraryTab(
+                        targetPid: _libraryTargetPid,
+                        targetCategory: _libraryTargetCategory,
+                        targetToken: _libraryTargetToken,
+                        onOpenSearch: () => Navigator.pushNamed(context, '/search'),
+                      )
+                    else
+                      const SizedBox.shrink(),
+                    if (_tabReady[3])
                       const ProfileTab()
                     else
                       const SizedBox.shrink(),
@@ -247,7 +275,12 @@ class _MainScaffoldPageState extends State<MainScaffoldPage> with WidgetsBinding
                   const BottomNavigationBarItem(
                     icon: Icon(Icons.local_fire_department_outlined),
                     activeIcon: Icon(Icons.local_fire_department_rounded),
-                    label: '更新',
+                    label: '榜单',
+                  ),
+                  const BottomNavigationBarItem(
+                    icon: Icon(Icons.video_library_outlined),
+                    activeIcon: Icon(Icons.video_library_rounded),
+                    label: '片库',
                   ),
                   BottomNavigationBarItem(
                     icon: Stack(

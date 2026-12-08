@@ -6,6 +6,7 @@ import 'utils/source_guard.dart';
 import 'pages/splash_page.dart';
 import 'pages/main_scaffold_page.dart';
 import 'pages/server_config_page.dart';
+import 'pages/daily_updates_tab.dart';
 import 'pages/filter_page.dart';
 import 'pages/search_page.dart';
 import 'pages/history_page.dart';
@@ -140,6 +141,12 @@ class _EcoHubAppState extends State<EcoHubApp> with WidgetsBindingObserver {
             case '/search':
               page = SearchPage(
                 initialKeyword: args['keyword'] ?? '',
+              );
+              break;
+            case '/daily_updates':
+              page = const Scaffold(
+                backgroundColor: AppTheme.bg,
+                body: DailyUpdatesTab(showBack: true),
               );
               break;
             case '/history':

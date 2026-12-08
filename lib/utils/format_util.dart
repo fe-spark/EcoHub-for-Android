@@ -20,6 +20,9 @@ class FormatUtil {
   static String remarks(dynamic value) {
     final t = text(value);
     if (t.isEmpty) return '';
+    if (RegExp(r'^(?:点击|立即|在线|免费|正片|高清|极速|完整版)?播放$').hasMatch(t)) {
+      return '';
+    }
     if (t.startsWith('更新至') || t.startsWith('全') || t.endsWith('全') || t == '完结') {
       return t;
     }

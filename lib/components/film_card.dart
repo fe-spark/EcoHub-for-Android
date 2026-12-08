@@ -162,12 +162,12 @@ class FilmCard extends StatelessWidget {
                       },
                     ),
                   ),
-                  if (film.remarks.isNotEmpty || film.cName.isNotEmpty)
+                  if (FormatUtil.remarks(film.remarks).isNotEmpty || film.cName.isNotEmpty)
                     Positioned(
                       bottom: 6,
                       right: 6,
                       child: _buildPosterTag(
-                        film.remarks.isNotEmpty ? film.remarks : film.cName,
+                        FormatUtil.remarks(film.remarks).isNotEmpty ? FormatUtil.remarks(film.remarks) : film.cName,
                       ),
                     ),
                 ],

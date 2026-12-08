@@ -55,6 +55,7 @@ class ConnectionResult {
 /// HTTP 客户端单例
 class HttpClient {
   static final HttpClient _instance = HttpClient._internal();
+  static void Function(String hint)? onMaintenance;
   String _userAgent = '';
 
   factory HttpClient() => _instance;
@@ -149,6 +150,7 @@ class HttpClient {
           }
         } catch (_) {}
         _checkPrivateIntercept(res.statusCode, parsedBody, errMsg);
+        _checkMaintenanceIntercept(res.statusCode, errMsg);
         throw HttpStatusException(res.statusCode, errMsg);
       }
       final body = jsonDecode(utf8.decode(res.bodyBytes));
@@ -321,6 +323,12 @@ class HttpClient {
         final lower = msg.toLowerCase();
 
         // 优先拦截 502/503/504 与拒绝连接等服务错误，防止误判为私有化
+        if (isServiceMaintenanceError(appErr)) {
+          return const ConnectionResult(
+            ok: false,
+            message: '站点系统维护中，请稍后再试',
+          );
+        }
         if (lower.contains('502') ||
             lower.contains('503') ||
             lower.contains('504') ||
@@ -341,8 +349,8 @@ class HttpClient {
           return ConnectionResult(ok: false, isPrivate: true, message: msg);
         }
 
-        // 过渡兼容逻辑：若 404 说明为早期未支持 /api/provide/app 的旧版服务端，尝试兜底探测 /api/health。
-        // 注意：服务端 /api/health 未来大版本将废弃移除，届时将仅支持 /api/provide/app 探测。
+        // TODO(清理v2兼容): 若 /api/provide/app 返回 404（早期 v2.x 服务端），兜底探测 /api/health 并降级为 v2。
+        // 停止支持 v2.x 时移除此 404 降级分支；服务端 /api/health 现已作为就绪/维护健康检查公开端点长期保留。
         if (msg.contains('404')) {
           final healthRes = await _send(
             '$origin/api/health$query',
@@ -358,6 +366,12 @@ class HttpClient {
       }
       return const ConnectionResult(ok: true);
     } catch (e) {
+      if (isServiceMaintenanceError(e)) {
+        return const ConnectionResult(
+          ok: false,
+          message: '站点系统维护中，请稍后再试',
+        );
+      }
       return ConnectionResult(ok: false, message: _formatConnectionError(e));
     } finally {
       SourceGuard.endSkip();
@@ -401,6 +415,21 @@ class HttpClient {
         msg.contains('订阅密钥') ||
         msg.contains('HTTP 401') ||
         msg.contains('HTTP 403');
+  }
+
+  static bool isServiceMaintenanceError(Object e) {
+    if (e is HttpStatusException && e.statusCode == 503) {
+      return true;
+    }
+    final msg = e.toString();
+    return msg.contains('HTTP 503') || msg.contains('系统维护中');
+  }
+
+  static void _checkMaintenanceIntercept(int statusCode, String errMsg) {
+    if (statusCode != 503 || SourceGuard.isSkipping) return;
+    final trimmed = errMsg.trim();
+    final hint = (trimmed.isNotEmpty && trimmed != 'HTTP 503') ? trimmed : '';
+    onMaintenance?.call(hint);
   }
 
   static void _checkPrivateIntercept(
@@ -463,6 +492,7 @@ class HttpClient {
         } catch (_) {}
         if (interceptOnAuthFail) {
           _checkPrivateIntercept(res.statusCode, parsedBody, errMsg);
+          _checkMaintenanceIntercept(res.statusCode, errMsg);
         }
         throw HttpStatusException(res.statusCode, errMsg);
       }

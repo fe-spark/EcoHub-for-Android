@@ -84,11 +84,12 @@ class _FilterTagRowState extends State<FilterTagRow> {
   @override
   Widget build(BuildContext context) {
     if (widget.names.isEmpty) return const SizedBox.shrink();
+    final safePadding = MediaQuery.paddingOf(context);
 
     return SizedBox(
       height: 44,
       child: Padding(
-        padding: const EdgeInsets.only(left: AppTheme.spaceLg),
+        padding: EdgeInsets.only(left: AppTheme.spaceLg + safePadding.left),
         child: Row(
           children: [
             SizedBox(
@@ -104,7 +105,7 @@ class _FilterTagRowState extends State<FilterTagRow> {
               child: SingleChildScrollView(
                 controller: _scroller,
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.only(right: AppTheme.spaceLg),
+                padding: EdgeInsets.only(right: AppTheme.spaceLg + safePadding.right),
                 child: Row(
                   children: [
                     for (var i = 0; i < widget.names.length; i++) ...[

@@ -98,6 +98,8 @@ class MovieBasicInfo {
   final String mid;
   final String sourceId;
   final int sourceMid;
+  final String doubanScore;
+  final int rank;
 
   MovieBasicInfo({
     required this.id,
@@ -121,6 +123,8 @@ class MovieBasicInfo {
     this.mid = '',
     this.sourceId = '',
     this.sourceMid = 0,
+    this.doubanScore = '',
+    this.rank = 0,
   });
 }
 
@@ -172,6 +176,8 @@ class HomeSection {
   final String id;
   final String kind; // category | recommend
   final String title;
+  final bool autoSync;
+  final String syncChartKey;
   final CategoryItem nav;
   final List<MovieBasicInfo> movies;
   final List<MovieBasicInfo> hot;
@@ -180,6 +186,8 @@ class HomeSection {
     this.id = '',
     this.kind = 'category',
     this.title = '',
+    this.autoSync = false,
+    this.syncChartKey = '',
     required this.nav,
     required this.movies,
     required this.hot,

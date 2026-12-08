@@ -30,6 +30,12 @@ class FilmApi {
     return ApiParser.parseHome(res.data);
   }
 
+  static Future<List<CategoryItem>> getNavCategory() async {
+    final res = await HttpClient.instance.get(ServerCompat.instance.endpoint(ApiEndpoint.categories));
+    if (res.code != 0 || res.data is! List) return [];
+    return ApiParser.parseCategories(res.data);
+  }
+
   static Future<DailyUpdateResult> getDailyUpdates(
     int pid,
     int current, {
@@ -45,6 +51,29 @@ class FilmApi {
       throw Exception(res.msg.isNotEmpty ? res.msg : '每日更新获取失败');
     }
     return ApiParser.parseDailyUpdate(res.data);
+  }
+
+  static BasicConfig notifyMaintenance([String hint = '']) {
+    final prev = _siteConfig;
+    _siteConfig = null;
+    final trimmed = hint.trim();
+    final resolvedHint = (trimmed.isNotEmpty && trimmed != 'HTTP 503')
+        ? trimmed
+        : (prev?.hint.isNotEmpty == true ? prev!.hint : '系统维护中，请稍后再试');
+    final config = BasicConfig(
+      siteName: prev?.siteName.isNotEmpty == true ? prev!.siteName : 'EcoHub',
+      siteUrl: prev?.siteUrl ?? '',
+      logo: prev?.logo ?? '',
+      keyword: prev?.keyword ?? '',
+      describe: prev?.describe ?? '',
+      state: false,
+      hint: resolvedHint,
+      privateAccess: prev?.privateAccess ?? false,
+    );
+    for (final l in List<ConfigListener>.from(_configListeners)) {
+      l(config);
+    }
+    return config;
   }
 
   static Future<BasicConfig> getSiteConfig({
@@ -69,6 +98,11 @@ class FilmApi {
           l(config);
         }
         return config;
+      } catch (e) {
+        if (HttpClient.isServiceMaintenanceError(e)) {
+          return notifyMaintenance(e.toString());
+        }
+        rethrow;
       } finally {
         _configFuture = null;
       }
@@ -117,6 +151,7 @@ class FilmApi {
     int episode = 0,
     String sid = '',
   }) async {
+    // TODO(清理v2兼容): v2 旧版现场直连详情转发，停止支持 v2.x 后移除
     if ((id.isEmpty || id == '0') && sid.isNotEmpty) {
       return getLivePlayInfo(playFrom, sid, episode: episode);
     }
@@ -133,6 +168,7 @@ class FilmApi {
     return ApiParser.parsePlay(res.data);
   }
 
+  /// TODO(清理v2兼容): v2.x 旧版直播/现场详情与相关推荐接口，停止支持 v2.x 后连同 LivePlayPage 一并移除
   static Future<PlayInfo> getLivePlayInfo(
     String source,
     String sid, {

@@ -29,6 +29,8 @@ class SourceGuard {
   @visibleForTesting
   static int get skipCount => _skipCount;
 
+  static bool get isSkipping => _skipCount > 0;
+
   static void beginSkip() {
     _skipCount++;
   }

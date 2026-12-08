@@ -25,6 +25,11 @@ enum ApiEndpoint {
 }
 
 /// 服务端协议版本与端点适配器，全量对齐鸿蒙端 `ServerCompat.ets`
+///
+/// TODO(清理v2兼容): 停止兼容 v2.x 旧服务端后可一并清理以下过渡逻辑：
+/// 1. `HttpClient.testConnection` 中 `/api/provide/app` 返回 404 时兜底探测 `/api/health` 并调用 `markFallbackV2` 的分支（服务端 `/api/health` 现已作为就绪/维护健康检查端点长期保留，仅需移除客户端 404 降级分支）
+/// 2. 本文件中的 `ServerProtocolVersion.v2`、`isV2`、`canCmsDirectSearch`、`canLivePlay`、`canDanmaku`、`markFallbackV2`、`protocol_ver@` 持久化及所有 `v2` 接口路径映射
+/// 3. `FilmApi` 中的 `getLivePlayInfo` / `getLiveRelate`（及 `getPlayInfo` 的 `sid` 转发）、`LivePlayPage` / `LivePlayBody`、`canDanmaku` 门控与 `test/danmaku_v3_guard_test.dart`
 class ServerCompat {
   static final ServerCompat instance = ServerCompat._();
   ServerCompat._();
@@ -86,6 +91,7 @@ class ServerCompat {
     }
   }
 
+  /// TODO(清理v2兼容): 停止兼容 v2.x 时与 404 `/api/health` 兜底分支一并移除
   Future<void> markFallbackV2(String hostScope) async {
     _version = ServerProtocolVersion.v2;
     _rawVersionStr = 'v2.x-legacy';
