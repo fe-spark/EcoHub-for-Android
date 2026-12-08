@@ -79,7 +79,7 @@ class ApiParser {
       actor: str(map, 'actor'),
       director: str(map, 'director'),
       blurb: str(map, 'blurb'),
-      remarks: str(map, 'remarks').isNotEmpty ? str(map, 'remarks') : str(map, 'remark'),
+      remarks: FormatUtil.remarks(str(map, 'remarks').isNotEmpty ? str(map, 'remarks') : str(map, 'remark')),
       area: str(map, 'area'),
       year: FormatUtil.year(str(map, 'year')),
       language: str(map, 'language'),
@@ -87,6 +87,8 @@ class ApiParser {
       mid: str(map, 'mid'),
       sourceId: str(map, 'sourceId'),
       sourceMid: intVal(map, 'sourceMid'),
+      doubanScore: str(map, 'doubanScore'),
+      rank: intVal(map, 'rank'),
     );
   }
 
@@ -129,7 +131,7 @@ class ApiParser {
       poster: str(map, 'poster'),
       picture: str(map, 'picture'),
       pictureSlide: str(map, 'pictureSlide'),
-      remark: str(map, 'remark').isNotEmpty ? str(map, 'remark') : str(map, 'remarks'),
+      remark: FormatUtil.remarks(str(map, 'remark').isNotEmpty ? str(map, 'remark') : str(map, 'remarks')),
       blurb: str(map, 'blurb'),
       area: str(map, 'area'),
     );
@@ -163,6 +165,8 @@ class ApiParser {
         id: str(smap, 'id'),
         kind: kind,
         title: title,
+        autoSync: boolVal(smap, 'autoSync', false),
+        syncChartKey: str(smap, 'syncChartKey'),
         nav: effectiveNav,
         movies: parseMovies(listVal(smap, 'items')),
         hot: parseMovies(listVal(smap, 'hot')),
@@ -321,12 +325,12 @@ class ApiParser {
       director: _first([str(descObj, 'director'), str(detailObj, 'director')]),
       writer: _first([str(descObj, 'writer'), str(detailObj, 'writer')]),
       blurb: _first([str(descObj, 'blurb'), str(detailObj, 'blurb')]),
-      remarks: _first([
+      remarks: FormatUtil.remarks(_first([
         str(descObj, 'remarks'),
         str(detailObj, 'remarks'),
         str(descObj, 'remark'),
         str(detailObj, 'remark'),
-      ]),
+      ])),
       releaseDate: _first([str(descObj, 'releaseDate'), str(detailObj, 'releaseDate')]),
       area: _first([str(descObj, 'area'), str(detailObj, 'area')]),
       language: _first([str(descObj, 'language'), str(detailObj, 'language')]),

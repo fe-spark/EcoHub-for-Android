@@ -3,11 +3,14 @@ import 'package:flutter/material.dart';
 import '../common/app_theme.dart';
 import '../models/film_models.dart';
 import '../utils/breakpoint.dart';
+import '../utils/nav_util.dart';
 import '../utils/source_guard.dart';
 import '../api/film_api.dart';
 import '../components/loading_view.dart';
 import '../components/empty_state.dart';
 import '../components/film_row.dart';
+import '../components/home_category_capsules.dart';
+import '../components/home_daily_strip.dart';
 import '../components/home_banner.dart';
 import '../utils/favorite_manager.dart';
 
@@ -15,11 +18,15 @@ import '../utils/favorite_manager.dart';
 class RecommendTab extends StatefulWidget {
   final String siteName;
   final VoidCallback? onOpenSearch;
+  final void Function(int pid, String category)? onOpenLibrary;
+  final VoidCallback? onOpenCharts;
 
   const RecommendTab({
     super.key,
     required this.siteName,
     this.onOpenSearch,
+    this.onOpenLibrary,
+    this.onOpenCharts,
   });
 
   @override
@@ -28,12 +35,11 @@ class RecommendTab extends StatefulWidget {
 
 class _RecommendTabState extends State<RecommendTab> {
   static const _verticalPhysics = AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics());
-  static const _iconSize = 17.0, _tagHeight = 32.0, _glyphSize = 10.0, _labelSize = 13.0;
-  static const _iconBg = Color(0x1FFA8C16), _iconBorder = Color(0x47FA8C16);
-  static const _chipBg = Color(0x0DFFFFFF), _chipBorder = Color(0x1AFFFFFF);
 
   List<BannerItem> _banners = [];
   List<HomeSection> _sections = [];
+  List<MovieBasicInfo> _dailyFilms = [];
+  int _dailyBatchIndex = 0;
   bool _loading = true;
   bool _fetchLock = false;
   String _errorText = '';
@@ -91,17 +97,23 @@ class _RecommendTabState extends State<RecommendTab> {
       setState(() {
         _banners = [];
         _sections = [];
+        _dailyFilms = [];
         _loading = true;
         _errorText = '';
       });
     }
     var ok = false;
     try {
-      final home = await FilmApi.getHome();
+      final homeFuture = FilmApi.getHome();
+      final dailyFuture = FilmApi.getDailyUpdates(0, 1, pageSize: 18).then((r) => r.list).catchError((_) => <MovieBasicInfo>[]);
+      final home = await homeFuture;
+      final daily = await dailyFuture;
       if (!mounted) return;
       setState(() {
         _banners = home.banners;
         _sections = home.content;
+        _dailyFilms = daily;
+        _dailyBatchIndex = 0;
         _loading = false;
         _errorText = '';
         _reloadToken = DateTime.now().millisecondsSinceEpoch;
@@ -124,21 +136,24 @@ class _RecommendTabState extends State<RecommendTab> {
   }
 
   List<HomeSection> _visibleSections() {
-    return _sections.where((s) {
-      if (s.isCategory && !s.nav.show) return false;
+    final categories = _sections.where((s) {
+      if (!s.isCategory || !s.nav.show) return false;
       final films = s.movies.isNotEmpty ? s.movies : s.hot;
       return films.isNotEmpty;
     }).toList();
+    if (categories.isNotEmpty) return categories;
+    return _sections.where((s) => (s.movies.isNotEmpty ? s.movies : s.hot).isNotEmpty).toList();
+  }
+
+  List<MovieBasicInfo> _dailyBatchFilms() {
+    if (_dailyFilms.isEmpty) return const [];
+    final batchSize = _dailyFilms.length < 8 ? _dailyFilms.length : 8;
+    final start = (_dailyBatchIndex * batchSize) % _dailyFilms.length;
+    return List<MovieBasicInfo>.generate(batchSize, (i) => _dailyFilms[(start + i) % _dailyFilms.length]);
   }
 
   List<HomeSection> _categoryCapsules() {
     return _sections.where((s) => s.isCategory && s.nav.show).toList();
-  }
-
-  String _categoryGlyph(String name) {
-    final text = name.trim();
-    if (text.isEmpty) return '';
-    return String.fromCharCodes(text.runes.take(1));
   }
 
   double _effectiveHeaderAlpha(bool wide) {
@@ -155,76 +170,14 @@ class _RecommendTabState extends State<RecommendTab> {
     }
   }
 
-  void _openFilter(int pid) {
-    Navigator.pushNamed(context, '/filter', arguments: {'Pid': '$pid'});
-  }
-
-  Widget _categoryEntry(HomeSection section, bool wide) {
-    final glyph = _categoryGlyph(section.nav.name);
-    return Padding(
-      padding: EdgeInsets.only(right: wide ? 8 : AppTheme.spaceSm),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => _openFilter(section.nav.id),
-          borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-          child: Container(
-            height: wide ? 35 : _tagHeight,
-            padding: EdgeInsets.only(
-              left: wide ? 8 : (AppTheme.spaceSm - 2),
-              right: wide ? 13 : (AppTheme.spaceMd - 1),
-            ),
-            decoration: BoxDecoration(
-              color: wide ? const Color(0x0FFFFFFF) : _chipBg,
-              borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-              border: Border.all(
-                width: wide ? 0.8 : 0.8,
-                color: wide ? const Color(0x1FFFFFFF) : _chipBorder,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (glyph.isNotEmpty) ...[
-                  Container(
-                    width: wide ? 19 : _iconSize,
-                    height: wide ? 19 : _iconSize,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: wide ? const Color(0x24FA8C16) : _iconBg,
-                      borderRadius: BorderRadius.circular(wide ? 9.5 : _iconSize / 2),
-                      border: Border.all(
-                        width: wide ? 0.7 : 0.6,
-                        color: wide ? const Color(0x52FA8C16) : _iconBorder,
-                      ),
-                    ),
-                    child: Text(
-                      glyph,
-                      style: TextStyle(
-                        fontFamily: AppTheme.calligraphyFont,
-                        fontSize: wide ? 11 : _glyphSize,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.accent,
-                        height: 1,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: wide ? 6 : (AppTheme.spaceSm - 2)),
-                ],
-                Text(
-                  section.nav.name,
-                  style: TextStyle(
-                    fontSize: wide ? 13.5 : _labelSize,
-                    fontWeight: FontWeight.w500,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+  void _openFilter(int pid, [String category = '']) {
+    if (widget.onOpenLibrary != null) {
+      widget.onOpenLibrary!(pid, category);
+      return;
+    }
+    if (pid > 0) {
+      Navigator.pushNamed(context, '/filter', arguments: {'Pid': '$pid', 'Category': category});
+    }
   }
 
   Widget _stateActions({required String label, required VoidCallback onTap}) {
@@ -437,30 +390,33 @@ class _RecommendTabState extends State<RecommendTab> {
             children: [
               if (topSpace > 0) SizedBox(height: topSpace),
               HomeBanner(key: ValueKey(_reloadToken), banners: _banners),
-              if (capsules.isNotEmpty)
-                Padding(
-                  padding: EdgeInsets.only(bottom: wide ? 14 : AppTheme.spaceLg),
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    padding: EdgeInsets.only(
-                      left: AppTheme.spaceLg + leftInset,
-                      right: AppTheme.spaceLg + rightInset,
-                    ),
-                    child: Row(
-                      children: capsules.map((s) => _categoryEntry(s, wide)).toList(),
-                    ),
-                  ),
-                ),
+              HomeCategoryCapsules(
+                sections: capsules,
+                wide: wide,
+                leftInset: leftInset,
+                rightInset: rightInset,
+                onSelect: (pid) => _openFilter(pid),
+              ),
+              HomeDailyStrip(
+                films: _dailyBatchFilms(),
+                allCount: _dailyFilms.length,
+                leftInset: leftInset,
+                rightInset: rightInset,
+                onNextBatch: () => setState(() => _dailyBatchIndex++),
+                onMore: () => NavUtil.openDailyUpdates(context),
+              ),
               ...sections.map((section) {
                 final movies = section.movies.isNotEmpty ? section.movies : section.hot;
                 final isCat = section.isCategory;
                 return FilmRow(
                   title: section.displayTitle,
                   films: movies,
+                  subCategories: isCat ? section.nav.children : const [],
                   pid: isCat ? section.nav.id : 0,
                   leftInset: leftInset,
                   rightInset: rightInset,
                   onMore: isCat ? () => _openFilter(section.nav.id) : null,
+                  onSelectSubCategory: isCat ? (cat) => _openFilter(section.nav.id, '${cat.id}') : null,
                 );
               }),
               const SizedBox(height: AppTheme.spaceSm),

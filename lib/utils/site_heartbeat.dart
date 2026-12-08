@@ -8,6 +8,7 @@ import 'server_config_manager.dart';
 import 'source_guard.dart';
 
 const int _heartbeatIntervalMs = 10000;
+const int _maintenanceProbeIntervalMs = 3000;
 const int _maxFailures = 3;
 const int _probeTimeoutMs = 8000;
 const int _continueBackoffMs = 60000;
@@ -17,6 +18,7 @@ class SiteHeartbeat {
   static final SiteHeartbeat _instance = SiteHeartbeat._internal();
   bool _running = false;
   bool _probing = false;
+  bool _inMaintenance = false;
   Timer? _timer;
   int _consecutiveFailures = 0;
   int _generation = 0;
@@ -30,7 +32,11 @@ class SiteHeartbeat {
   void _ensureConfigHook() {
     if (_configHooked) return;
     _configHooked = true;
-    FilmApi.onConfigChange(checkSiteClosedState);
+    FilmApi.onConfigChange((config) {
+      _inMaintenance = !config.state;
+      checkSiteClosedState(config);
+    });
+    HttpClient.onMaintenance = FilmApi.notifyMaintenance;
   }
 
   void start() {
@@ -114,7 +120,7 @@ class SiteHeartbeat {
       final config = await FilmApi.getSiteConfig(force: true, timeoutMs: _probeTimeoutMs);
       if (gen != _generation) return;
       _consecutiveFailures = 0;
-      if (config.privateAccess) {
+      if (config.state && config.privateAccess) {
         final authOk = await HttpClient.instance.checkPrivateAccessValid(timeoutMs: _probeTimeoutMs);
         if (gen != _generation) return;
         if (!authOk) {
@@ -149,7 +155,7 @@ class SiteHeartbeat {
     } finally {
       _probing = false;
       if (gen == _generation && _running && !authBlocked && _consecutiveFailures < _maxFailures) {
-        _scheduleNext(_heartbeatIntervalMs);
+        _scheduleNext(_inMaintenance ? _maintenanceProbeIntervalMs : _heartbeatIntervalMs);
       }
     }
   }

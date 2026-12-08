@@ -15,7 +15,9 @@ const int _pageSize = 21;
 
 /// 每日更新 Tab 页面，对齐 OHOS `DailyUpdatesTab.ets`
 class DailyUpdatesTab extends StatefulWidget {
-  const DailyUpdatesTab({super.key});
+  final bool showBack;
+
+  const DailyUpdatesTab({super.key, this.showBack = false});
 
   @override
   State<DailyUpdatesTab> createState() => _DailyUpdatesTabState();
@@ -270,6 +272,16 @@ class _DailyUpdatesTabState extends State<DailyUpdatesTab> with TickerProviderSt
                 ),
                 child: Row(
                   children: [
+                    if (widget.showBack)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 22, color: AppTheme.textPrimary),
+                          onPressed: () => Navigator.maybePop(context),
+                        ),
+                      ),
                     const Icon(
                       Icons.local_fire_department_rounded,
                       size: 20,

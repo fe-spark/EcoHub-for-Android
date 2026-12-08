@@ -69,6 +69,10 @@ class NavUtil {
     return Navigator.pushNamed(context, '/play/live', arguments: params);
   }
 
+  static void openDailyUpdates(BuildContext context) {
+    Navigator.pushNamed(context, '/daily_updates');
+  }
+
   static void openFilter(
     BuildContext context,
     String pid, {

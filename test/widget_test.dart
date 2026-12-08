@@ -7,6 +7,7 @@ import 'package:ecohub_android/models/api_parser.dart';
 import 'package:ecohub_android/utils/format_util.dart';
 import 'package:ecohub_android/utils/server_config_manager.dart';
 import 'package:ecohub_android/api/http_client.dart';
+import 'package:ecohub_android/api/film_api.dart';
 import 'package:ecohub_android/utils/app_version_util.dart';
 import 'package:ecohub_android/utils/clipboard_sniffer.dart';
 import 'package:ecohub_android/utils/nav_util.dart';
@@ -281,6 +282,34 @@ void main() {
       expect(HttpClient.isPrivateAuthError(const HttpStatusException(403, 'Forbidden')), true);
       expect(HttpClient.isPrivateAuthError(const HttpStatusException(502, 'Bad Gateway')), false);
       expect(HttpClient.isPrivateAuthError(Exception('私有化订阅密钥错误')), true);
+    });
+
+    test('isServiceMaintenanceError matches HTTP 503', () {
+      expect(HttpClient.isServiceMaintenanceError(const HttpStatusException(503, '站点系统维护中')), true);
+      expect(HttpClient.isServiceMaintenanceError(const HttpStatusException(502, 'Bad Gateway')), false);
+      expect(HttpClient.isServiceMaintenanceError(Exception('HTTP 503 Service Unavailable')), true);
+      expect(HttpClient.isServiceMaintenanceError(Exception('Connection refused')), false);
+    });
+  });
+
+  group('FilmApi Maintenance Tests', () {
+    test('notifyMaintenance clears cache and broadcasts closed state with hint', () {
+      BasicConfig? received;
+      void listener(BasicConfig cfg) {
+        received = cfg;
+      }
+
+      FilmApi.onConfigChange(listener);
+      try {
+        final cfg = FilmApi.notifyMaintenance('系统升级维护中，请稍候');
+        expect(cfg.state, false);
+        expect(cfg.hint, '系统升级维护中，请稍候');
+        expect(received, isNotNull);
+        expect(received!.state, false);
+        expect(received!.hint, '系统升级维护中，请稍候');
+      } finally {
+        FilmApi.offConfigChange(listener);
+      }
     });
   });
 
