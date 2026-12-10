@@ -1,8 +1,13 @@
 import 'package:ecohub_android/components/player/player_playback_controller.dart';
 import 'package:ecohub_android/components/player/player_view_fallback.dart';
+import 'package:ecohub_android/services/hls_clean_url.dart';
+import 'package:ecohub_android/services/server_compat.dart';
+import 'package:ecohub_android/utils/app_settings_manager.dart';
+import 'package:ecohub_android/utils/server_config_manager.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 
 class _FakeVideoPlayerController extends VideoPlayerController {
@@ -275,6 +280,38 @@ void main() {
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
+    });
+
+    test('triggers onAdFiltered when opening wrapped clean url with removed ads', () async {
+      SharedPreferences.setMockInitialValues({});
+      await ServerConfigManager.instance.init();
+      await ServerConfigManager.instance.setServerUrl('https://eco.example.com');
+      await ServerCompat.instance.updateFromProvideApp({'protocol': 3, 'version': '3.0.0'}, 'test_ad_filter');
+      await AppSettingsManager.instance.init();
+      await AppSettingsManager.instance.setAdFilterEnabled(true);
+
+      final probedUrls = <String>[];
+      final messages = <String>[];
+      final ctrl = PlayerPlaybackController(
+        controllerFactory: (uri, {required VideoViewType viewType}) =>
+            _FakeVideoPlayerController(uri, viewType: viewType),
+        adFilterSummaryFetcher: (cleanUrl) async {
+          probedUrls.add(cleanUrl);
+          return const AdFilterRemovedInfo(removedCount: 2, removedDuration: 9.6);
+        },
+      );
+      addTearDown(() async {
+        ctrl.dispose();
+        await AppSettingsManager.instance.setAdFilterEnabled(false);
+      });
+      ctrl.onAdFiltered = messages.add;
+
+      await ctrl.initPlayer('https://cdn.example.com/vod/test.m3u8');
+      await Future<void>.delayed(Duration.zero);
+
+      expect(probedUrls, hasLength(1));
+      expect(probedUrls.first, contains('/hls/clean?'));
+      expect(messages, ['已跳过 2 段插播广告 · 约 10 秒']);
     });
   });
 }

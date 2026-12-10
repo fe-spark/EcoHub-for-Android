@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'danmaku_candidate_sheet.dart';
@@ -104,6 +105,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
   int _lastCastPersistMs = 0;
   bool _lastCasting = false;
   bool _pendingAdFilterReload = false;
+  OverlayEntry? _toastOverlay;
+  Timer? _toastTimer;
 
   bool get _canDanmaku => widget.allowDanmaku && ServerCompat.instance.canDanmaku && widget.filmId.trim().isNotEmpty;
 
@@ -144,6 +147,10 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     _playback.onAdFilterFallback = () {
       if (!mounted) return;
       showToast('广告过滤异常，已自动切回原流');
+    };
+    _playback.onAdFiltered = (message) {
+      if (!mounted) return;
+      showToast(message);
     };
     WidgetsBinding.instance.addObserver(this);
     _castCtrl.attachHost(this);
@@ -261,6 +268,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
 
   @override
   void dispose() {
+    _clearToastOverlay();
     AppSettingsManager.instance.danmakuEnabledNotifier.removeListener(_onDanmakuSettingChanged);
     AppSettingsManager.instance.adFilterEnabledNotifier.removeListener(_onAdFilterSettingChanged);
     _danmakuState.dispose();
@@ -431,9 +439,54 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     }
   }
 
+  void _clearToastOverlay() {
+    _toastTimer?.cancel();
+    _toastTimer = null;
+    _toastOverlay?.remove();
+    _toastOverlay = null;
+  }
+
   @override
   void showToast(String message) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    if (!mounted || message.trim().isEmpty) return;
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (overlay == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      return;
+    }
+    _clearToastOverlay();
+    final topPad = MediaQuery.viewPaddingOf(context).top;
+    final entry = OverlayEntry(
+      builder: (_) => Positioned(
+        top: topPad + 20,
+        left: 24,
+        right: 24,
+        child: IgnorePointer(
+          child: Center(
+            child: Material(
+              color: Colors.transparent,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xE614161D),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: const Color(0x33FFFFFF), width: 0.5),
+                ),
+                child: Text(
+                  message,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    _toastOverlay = entry;
+    overlay.insert(entry);
+    _toastTimer = Timer(const Duration(milliseconds: 2800), _clearToastOverlay);
   }
 
   @override

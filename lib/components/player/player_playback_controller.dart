@@ -11,14 +11,19 @@ import 'player_view_fallback.dart';
 import '../../services/hls_clean_url.dart';
 import '../../utils/app_settings_manager.dart';
 
+typedef AdFilterSummaryFetcher = Future<AdFilterRemovedInfo?> Function(String cleanUrl);
+
 /// 播放器会话与播放状态控制器，管理生命周期、缓冲检测与控制指令
 class PlayerPlaybackController extends ChangeNotifier
     with PlayerDeviceControlMixin, PlayerHudTipMixin {
   final VideoControllerFactory _controllerFactory;
+  final AdFilterSummaryFetcher _adFilterSummaryFetcher;
 
   PlayerPlaybackController({
     @visibleForTesting VideoControllerFactory? controllerFactory,
-  }) : _controllerFactory = controllerFactory ?? PlayerViewFallback.defaultFactory;
+    @visibleForTesting AdFilterSummaryFetcher? adFilterSummaryFetcher,
+  })  : _controllerFactory = controllerFactory ?? PlayerViewFallback.defaultFactory,
+        _adFilterSummaryFetcher = adFilterSummaryFetcher ?? fetchAdFilterSummary;
 
   VideoPlayerController? _controller;
   VideoPlayerController? get controller => _controller;
@@ -72,6 +77,7 @@ class PlayerPlaybackController extends ChangeNotifier
   void Function(double current, double duration)? onProgress;
   VoidCallback? onStateChanged;
   VoidCallback? onAdFilterFallback;
+  void Function(String message)? onAdFiltered;
 
   void setAllowAdFilter(bool allow) {
     _allowAdFilter = allow;
@@ -300,6 +306,9 @@ class PlayerPlaybackController extends ChangeNotifier
         armHideHud();
         notifyListeners();
         onStateChanged?.call();
+        if (_openedViaAdFilter && !_adFilterFallbackTried) {
+          _notifyAdFilterSummary(sessionId, playUrl);
+        }
       }
     } catch (e) {
       watcher.clearOpenWatch();
@@ -307,6 +316,14 @@ class PlayerPlaybackController extends ChangeNotifier
       if (_tryAdFilterFallback(sessionId)) return;
       _handleInitFailure(sessionId, e);
     }
+  }
+
+  Future<void> _notifyAdFilterSummary(int sessionId, String cleanUrl) async {
+    final info = await _adFilterSummaryFetcher(cleanUrl);
+    if (info == null || sessionId != _initSessionId || !_openedViaAdFilter || _adFilterFallbackTried) {
+      return;
+    }
+    onAdFiltered?.call(formatAdFilterSummaryText(info));
   }
 
   bool _tryAdFilterFallback(int sessionId) {
