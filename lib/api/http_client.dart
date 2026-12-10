@@ -198,7 +198,9 @@ class HttpClient {
     final manager = ServerConfigManager.instance;
     String url;
     try {
-      url = manager.buildApiUrl('/stat/view');
+      url = manager.buildApiUrl(
+        ServerCompat.instance.endpoint(ApiEndpoint.statsView),
+      );
     } catch (_) {
       return;
     }

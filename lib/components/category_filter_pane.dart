@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../common/app_theme.dart';
 import '../models/film_models.dart';
@@ -74,6 +75,7 @@ class _CategoryFilterPaneState extends State<CategoryFilterPane> {
   double _filterBarHeight = 0;
   bool _tabsCollapsed = false;
   DateTime _lastCollapseAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Completer<void>? _pullCompleter;
 
   @override
   void initState() {
@@ -101,10 +103,19 @@ class _CategoryFilterPaneState extends State<CategoryFilterPane> {
 
   @override
   void dispose() {
+    _completePullRefresh();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     SourceGuard.offReconnect(_onReconnect);
     super.dispose();
+  }
+
+  void _completePullRefresh() {
+    final completer = _pullCompleter;
+    _pullCompleter = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
   }
 
   void _syncPropsAndLoad({required bool resetMeta}) {
@@ -258,10 +269,13 @@ class _CategoryFilterPaneState extends State<CategoryFilterPane> {
     if (reset) {
       if (fromPull) {
         setState(() => _listLoading = false);
-      } else if (_sortList.isEmpty) {
-        setState(() { _films = []; _loading = true; _listLoading = false; _errorText = ''; });
       } else {
-        setState(() { _listLoading = true; _loading = false; _errorText = ''; });
+        _completePullRefresh();
+        if (_sortList.isEmpty) {
+          setState(() { _films = []; _loading = true; _listLoading = false; _errorText = ''; });
+        } else {
+          setState(() { _listLoading = true; _loading = false; _errorText = ''; });
+        }
       }
     } else {
       setState(() => _loadingMore = true);
@@ -378,9 +392,17 @@ class _CategoryFilterPaneState extends State<CategoryFilterPane> {
       children: [
         RefreshIndicator(
           notificationPredicate: (n) => n.depth == 0 && _errorText.isEmpty,
-          onRefresh: () async {
-            if (_fetchLock || _errorText.isNotEmpty) return;
-            await _loadData(true, fromPull: true);
+          onRefresh: () {
+            if (_fetchLock || _errorText.isNotEmpty) return Future.value();
+            _completePullRefresh();
+            final completer = Completer<void>();
+            _pullCompleter = completer;
+            _loadData(true, fromPull: true).whenComplete(() {
+              if (identical(_pullCompleter, completer)) {
+                _completePullRefresh();
+              }
+            });
+            return completer.future;
           },
           edgeOffset: widget.headerHeight,
           color: AppTheme.accent,
