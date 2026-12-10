@@ -7,6 +7,7 @@ import 'package:ecohub_android/components/player/film_detail_header.dart';
 import 'package:ecohub_android/components/player/play_episode_sheet.dart';
 import 'package:ecohub_android/components/player/player_bars.dart';
 import 'package:ecohub_android/models/film_models.dart';
+import 'package:ecohub_android/utils/app_settings_manager.dart';
 import 'package:ecohub_android/utils/danmaku_selection_manager.dart';
 
 Widget _bar(double width, DanmakuStatus? status, {bool isFull = true}) {
@@ -47,7 +48,7 @@ Widget _bar(double width, DanmakuStatus? status, {bool isFull = true}) {
 void main() {
   setUp(() => DanmakuSelectionManager.instance.resetCache());
 
-  group('DanmakuStatus 文案与网页端一致', () {
+  group('DanmakuStatus 客观状态文案', () {
     test('加载中', () {
       expect(DanmakuStatus.loading.placeholder, '弹幕加载中…');
       expect(DanmakuStatus.loading.tone, DanmakuStatusTone.loading);
@@ -55,7 +56,7 @@ void main() {
 
     test('正常', () {
       final s = DanmakuStatus.loaded(120, const DanmakuMeta(local: 20, network: 100, networkStatus: 'ok'));
-      expect(s.placeholder, '共 120 条弹幕，说点什么吧');
+      expect(s.placeholder, '共 120 条弹幕');
       expect(s.title, '已加载 120 条弹幕（全网 100 条）');
       expect(s.tone, DanmakuStatusTone.ok);
     });
@@ -65,7 +66,7 @@ void main() {
       expect(s.placeholder, '共 3 条弹幕，未找到全网弹幕');
       expect(s.title, '已加载 3 条弹幕，未找到全网弹幕：未匹配到剧集');
       expect(s.tone, DanmakuStatusTone.warn);
-      expect(DanmakuStatus.loaded(0, const DanmakuMeta(networkStatus: 'empty')).placeholder, '未找到全网弹幕，说点什么吧');
+      expect(DanmakuStatus.loaded(0, const DanmakuMeta(networkStatus: 'empty')).placeholder, '未找到全网弹幕');
     });
 
     test('全网失败时注明已加载本站条数', () {
@@ -83,7 +84,7 @@ void main() {
 
     test('未开全网弹幕只报本站条数、不显示状态点', () {
       final s = DanmakuStatus.loaded(0, null);
-      expect(s.placeholder, '发个友善的弹幕见证当下');
+      expect(s.placeholder, '暂无弹幕');
       expect(s.title, '');
       expect(s.tone, DanmakuStatusTone.none);
     });
@@ -403,6 +404,55 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       mgr.resetCache();
       expect(await mgr.load('f1'), isNull);
+    });
+
+    testWidgets('DanmakuCandidateSheet 显示设置可调整类型/区域/速度并支持恢复默认', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await AppSettingsManager.instance.init();
+      final stateNotifier = ValueNotifier(const DanmakuLoadState());
+      final enabledNotifier = ValueNotifier(true);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DanmakuCandidateSheet(
+              filmId: 'film_cfg',
+              episode: 1,
+              stateListenable: stateNotifier,
+              enabledListenable: enabledNotifier,
+              onToggleEnabled: () {},
+              onReload: () {},
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('显示设置'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('弹幕类型'), findsOneWidget);
+      expect(find.text('显示区域'), findsOneWidget);
+      expect(find.text('滚动速度'), findsOneWidget);
+      expect(find.text('不透明度'), findsOneWidget);
+      expect(find.text('弹幕字号'), findsOneWidget);
+
+      await tester.tap(find.text('顶部'));
+      await tester.pump();
+      expect(AppSettingsManager.instance.danmakuModes, 5); // 7 & ~(1 << 1)
+
+      await tester.tap(find.text('3/4'));
+      await tester.pump();
+      expect(AppSettingsManager.instance.danmakuArea, 0.75);
+
+      await tester.tap(find.text('极快'));
+      await tester.pump();
+      expect(AppSettingsManager.instance.danmakuSpeed, 4.0);
+
+      await tester.tap(find.text('恢复默认'));
+      await tester.pump();
+      expect(AppSettingsManager.instance.danmakuModes, AppSettingsManager.defaultDanmakuModes);
+      expect(AppSettingsManager.instance.danmakuArea, AppSettingsManager.defaultDanmakuArea);
+      expect(AppSettingsManager.instance.danmakuSpeed, AppSettingsManager.defaultDanmakuSpeed);
     });
   });
 }

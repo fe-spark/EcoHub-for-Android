@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../models/film_models.dart';
+import 'danmaku_parallax.dart';
 
 /// 在屏弹幕统计（测试与调试用）
 class DanmakuLayerStats {
@@ -29,20 +30,32 @@ class DanmakuLayerStats {
   });
 }
 
-class ActiveDanmaku {
+class ActiveDanmaku implements DanmakuParallaxTarget {
   final TextPainter painter;
   final Color color;
   final bool border;
+  @override
   final int mode; // 0: 滚动, 1: 顶部固定, 2: 底部固定
   final double time;
-  final int lane; // 滚动：layer * 100 + row；固定：固定行序号
-  final int row; // 在统一行网格里的起始行
-  final int rowSpan; // 占几行（第二层滚动弹幕跨两行）
+  final int lane; // 滚动：视差层号；固定：固定行序号
+  @override
+  final int layer; // 视差景深层 0..3
+  final int row; // 固定弹幕行序号
+  final int rowSpan;
+  final double fontSize;
+  final double alpha;
+  final int rank; // 绘制层序：白色(0) < 彩色(1) < 高亮框(2)
+  @override
   final double width;
+  @override
   final double height;
+  @override
   double x;
+  @override
   double y;
-  final double speed;
+  @override
+  double speed;
+  @override
   double remainSec;
 
   ActiveDanmaku({
@@ -52,8 +65,12 @@ class ActiveDanmaku {
     required this.mode,
     required this.time,
     required this.lane,
+    required this.layer,
     required this.row,
     required this.rowSpan,
+    required this.fontSize,
+    required this.alpha,
+    required this.rank,
     required this.width,
     required this.height,
     required this.x,
@@ -77,16 +94,23 @@ class DanmakuRenderUtil {
     return val != null ? Color(val) : Colors.white;
   }
 
-  static TextPainter buildTextPainter(DanmakuComment c, Color color, double fontSize) {
+  static TextPainter buildTextPainter(
+    DanmakuComment c,
+    Color color,
+    double fontSize, {
+    double alpha = 1.0,
+  }) {
     final isDark = color.computeLuminance() < 0.18;
-    final shadowColor = isDark ? const Color(0xCCFFFFFF) : const Color(0xB3000000);
+    final baseShadow = isDark ? const Color(0xCCFFFFFF) : const Color(0xB3000000);
+    final shadowColor = baseShadow.withValues(alpha: baseShadow.a * alpha);
+    final textColor = color.withValues(alpha: color.a * alpha);
     return TextPainter(
       text: TextSpan(
         text: c.text,
         style: TextStyle(
           fontSize: fontSize,
           fontWeight: c.border ? FontWeight.w800 : FontWeight.w600,
-          color: color,
+          color: textColor,
           shadows: [
             Shadow(color: shadowColor, offset: const Offset(1.0, 1.0), blurRadius: 2.0),
             Shadow(color: shadowColor, offset: const Offset(-1.0, -1.0), blurRadius: 2.0),
@@ -119,6 +143,8 @@ class DanmakuRenderUtil {
       for (var j = i + 1; j < activeList.length; j++) {
         final b = activeList[j];
         if (a.mode != b.mode) continue;
+        // 滚动弹幕按视差层同层避让、跨层交错；固定弹幕全层避让避免叠字
+        if (a.mode == 0 && a.layer != b.layer) continue;
         final vertical = a.y < b.y + b.height && b.y < a.y + a.height;
         final horizontal = a.x < b.x + b.width && b.x < a.x + a.width;
         if (vertical && horizontal) overlap = true;
@@ -140,8 +166,10 @@ class DanmakuRenderUtil {
 
 class DanmakuPainter extends CustomPainter {
   final List<ActiveDanmaku> danmakuList;
+  final int modesMask;
+  final double layerOpacity;
 
-  DanmakuPainter({required this.danmakuList});
+  DanmakuPainter({required this.danmakuList, this.modesMask = 7, this.layerOpacity = 0.85});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -149,13 +177,15 @@ class DanmakuPainter extends CustomPainter {
     Paint? borderPaint;
     Paint? fillPaint;
     for (final item in danmakuList) {
+      if ((modesMask & (1 << item.mode)) == 0) continue;
       if (item.y + item.height > size.height) continue;
       if (item.border) {
         borderPaint ??= Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.2;
-        fillPaint ??= Paint()..color = const Color(0x40000000);
-        borderPaint.color = item.color.withValues(alpha: 0.95);
+        fillPaint ??= Paint();
+        fillPaint.color = Color.fromRGBO(0, 0, 0, 0.25 * layerOpacity);
+        borderPaint.color = item.color.withValues(alpha: 0.95 * layerOpacity);
         final rect = RRect.fromRectAndRadius(
           Rect.fromLTWH(item.x, item.y - 1.5, item.width - 2.0, item.height + 3.0),
           Radius.circular((item.height + 3.0) / 2),
@@ -171,5 +201,8 @@ class DanmakuPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant DanmakuPainter oldDelegate) =>
-      danmakuList.isNotEmpty || oldDelegate.danmakuList.isNotEmpty;
+      danmakuList.isNotEmpty ||
+      oldDelegate.danmakuList.isNotEmpty ||
+      modesMask != oldDelegate.modesMask ||
+      layerOpacity != oldDelegate.layerOpacity;
 }

@@ -383,6 +383,7 @@ class _LivePlayPageState extends State<LivePlayPage> with WidgetsBindingObserver
       filmTitle: _name,
       reloadToken: _playToken,
       allowDanmaku: false,
+      allowAdFilter: false,
       title: _playTitle,
       poster: ServerConfigManager.instance.resolveMediaUrl(_picture),
       initialTime: _initialTime,

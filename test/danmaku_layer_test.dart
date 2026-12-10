@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ecohub_android/components/player/danmaku_parallax.dart';
 import 'package:ecohub_android/components/player/player_danmaku_layer.dart';
 import 'package:ecohub_android/models/film_models.dart';
 
@@ -157,5 +158,31 @@ void main() {
     final wide = seen.reduce(math.max);
     expect(wide, greaterThan(780 - 20));
     expect(wide, lessThanOrEqualTo(780));
+  });
+
+  test('DanmakuParallax 提供多档错落字号、近快远慢速度、近实远虚透明度与跨层错位', () {
+    final scales = <double>{};
+    for (var i = 0; i < 60; i++) {
+      scales.add(DanmakuParallax.fontScaleForText('视差弹幕样本_$i'));
+    }
+    expect(scales.containsAll([0.88, 1.0, 1.1, 1.2]), isTrue);
+
+    expect(
+      DanmakuParallax.speedFactor(1.2),
+      greaterThan(DanmakuParallax.speedFactor(1.0)),
+    );
+    expect(
+      DanmakuParallax.speedFactor(1.0),
+      greaterThan(DanmakuParallax.speedFactor(0.88)),
+    );
+
+    expect(
+      DanmakuParallax.depthAlpha(border: false, color: '#FFFFFF', fontScale: 0.88),
+      lessThan(DanmakuParallax.depthAlpha(border: false, color: '#FFFFFF', fontScale: 1.2)),
+    );
+    expect(
+      DanmakuParallax.depthAlpha(border: false, color: '#FF6600', fontScale: 0.88),
+      greaterThan(DanmakuParallax.depthAlpha(border: false, color: '#FFFFFF', fontScale: 0.88)),
+    );
   });
 }

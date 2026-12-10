@@ -56,8 +56,8 @@ class DanmakuStatus {
     required this.tone,
   });
 
-  /// 没有任何弹幕时沿用的占位文字
-  static const String defaultPlaceholder = '发个友善的弹幕见证当下';
+  /// 没有任何弹幕时的客观状态文字
+  static const String defaultPlaceholder = '暂无弹幕';
 
   /// 将弹幕条数压缩为紧凑上标文案（向下保留 1 位小数，千用 k/k+、万用 w/w+）
   static String formatCompactCount(int total) {
@@ -137,7 +137,7 @@ class DanmakuStatus {
 
   /// 弹幕列表装载完成后的状态。total 是本站和全网合计条数
   factory DanmakuStatus.loaded(int total, DanmakuMeta? meta) {
-    final say = total > 0 ? '共 $total 条弹幕，说点什么吧' : defaultPlaceholder;
+    final say = total > 0 ? '共 $total 条弹幕' : defaultPlaceholder;
     switch (meta?.networkStatus) {
       case 'ok':
         final matched = meta!.matchedAnime.isNotEmpty ? ' · ${meta.matchedAnime}' : '';
@@ -164,7 +164,7 @@ class DanmakuStatus {
         return DanmakuStatus(
           placeholder: total > 0
               ? '共 $total 条弹幕，未找到全网弹幕'
-              : (hasCandidates ? '未匹配到全网弹幕' : '未找到全网弹幕，说点什么吧'),
+              : (hasCandidates ? '未匹配到全网弹幕' : '未找到全网弹幕'),
           title: '${total > 0 ? '已加载 $total 条弹幕，' : ''}未找到全网弹幕$reason',
           shortLabel: total > 0 ? formatCompactCount(total) : '未匹配',
           total: total,

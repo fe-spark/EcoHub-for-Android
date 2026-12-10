@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'danmaku_candidate_sheet.dart';
@@ -14,6 +15,7 @@ import '../cast/player_cast_controller.dart';
 import '../cast/player_cast_hud.dart';
 import '../../types/dlna_types.dart';
 import '../../utils/app_settings_manager.dart';
+import '../../services/hls_clean_url.dart';
 import '../../services/server_compat.dart';
 
 /// 跨平台视频播放器，全量对齐 OHOS `VideoPlayer.ets`
@@ -48,6 +50,7 @@ class VideoPlayerWidget extends StatefulWidget {
   final VoidCallback? onOpenDanmakuSheet;
   final int castTrigger;
   final ValueChanged<bool>? onCastStateChange;
+  final bool allowAdFilter;
 
   const VideoPlayerWidget({
     super.key,
@@ -81,6 +84,7 @@ class VideoPlayerWidget extends StatefulWidget {
     this.onNext,
     this.onFullscreenChange,
     this.onProgress,
+    this.allowAdFilter = true,
   });
 
   @override
@@ -100,6 +104,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
   String _ambiguousPromptKey = '';
   int _lastCastPersistMs = 0;
   bool _lastCasting = false;
+  bool _pendingAdFilterReload = false;
+  OverlayEntry? _toastOverlay;
+  Timer? _toastTimer;
 
   bool get _canDanmaku => widget.allowDanmaku && ServerCompat.instance.canDanmaku && widget.filmId.trim().isNotEmpty;
 
@@ -135,6 +142,16 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     super.initState();
     _danmakuEnabled = AppSettingsManager.instance.danmakuEnabled;
     AppSettingsManager.instance.danmakuEnabledNotifier.addListener(_onDanmakuSettingChanged);
+    AppSettingsManager.instance.adFilterEnabledNotifier.addListener(_onAdFilterSettingChanged);
+    _playback.setAllowAdFilter(widget.allowAdFilter);
+    _playback.onAdFilterFallback = () {
+      if (!mounted) return;
+      showToast('广告过滤异常，已自动切回原流');
+    };
+    _playback.onAdFiltered = (message) {
+      if (!mounted) return;
+      showToast(message);
+    };
     WidgetsBinding.instance.addObserver(this);
     _castCtrl.attachHost(this);
     _playback.onEnded = widget.onEnded;
@@ -175,12 +192,16 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
   void didUpdateWidget(covariant VideoPlayerWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
     _playback.onEnded = widget.onEnded;
+    if (oldWidget.allowAdFilter != widget.allowAdFilter) {
+      _playback.setAllowAdFilter(widget.allowAdFilter);
+    }
     if (oldWidget.filmId != widget.filmId) {
       _danmakuStatus = null;
       _danmakuState.value = const DanmakuLoadState();
       _ambiguousPromptKey = '';
     }
     if (oldWidget.videoUrl != widget.videoUrl || oldWidget.reloadToken != widget.reloadToken) {
+      _pendingAdFilterReload = false;
       if (_castCtrl.isCasting) {
         final consumed = _castCtrl.handleSourceChange();
         if (!consumed) {
@@ -189,6 +210,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
       } else {
         _playback.initPlayer(widget.videoUrl);
       }
+    }
+    if (!oldWidget.pageActive && widget.pageActive && _pendingAdFilterReload) {
+      _reloadForAdFilter();
     }
     if (oldWidget.hasPrev != widget.hasPrev || oldWidget.hasNext != widget.hasNext) {
       _syncAutoPip();
@@ -215,9 +239,38 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     }
   }
 
+  void _onAdFilterSettingChanged() {
+    if (!mounted || !widget.allowAdFilter || _castCtrl.isCasting) return;
+    final cleanable = resolveHlsCleanUrl(
+          widget.videoUrl,
+          enabled: true,
+          allowAdFilter: true,
+        ) !=
+        widget.videoUrl.trim();
+    if (!cleanable) return;
+    if (!widget.pageActive) {
+      _pendingAdFilterReload = true;
+      return;
+    }
+    final enabled = AppSettingsManager.instance.adFilterEnabled;
+    showToast(enabled ? '已开启广告过滤' : '已关闭广告过滤');
+    _reloadForAdFilter();
+  }
+
+  void _reloadForAdFilter() {
+    _pendingAdFilterReload = false;
+    if (!mounted || widget.videoUrl.trim().isEmpty || _castCtrl.isCasting) return;
+    _playback.initPlayer(
+      widget.videoUrl,
+      autoPlay: _playback.isPlaying || _playback.playRequested,
+    );
+  }
+
   @override
   void dispose() {
+    _clearToastOverlay();
     AppSettingsManager.instance.danmakuEnabledNotifier.removeListener(_onDanmakuSettingChanged);
+    AppSettingsManager.instance.adFilterEnabledNotifier.removeListener(_onAdFilterSettingChanged);
     _danmakuState.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _pipCoord.dispose();
@@ -386,9 +439,54 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     }
   }
 
+  void _clearToastOverlay() {
+    _toastTimer?.cancel();
+    _toastTimer = null;
+    _toastOverlay?.remove();
+    _toastOverlay = null;
+  }
+
   @override
   void showToast(String message) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    if (!mounted || message.trim().isEmpty) return;
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (overlay == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      return;
+    }
+    _clearToastOverlay();
+    final topPad = MediaQuery.viewPaddingOf(context).top;
+    final entry = OverlayEntry(
+      builder: (_) => Positioned(
+        top: topPad + 20,
+        left: 24,
+        right: 24,
+        child: IgnorePointer(
+          child: Center(
+            child: Material(
+              color: Colors.transparent,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xE614161D),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: const Color(0x33FFFFFF), width: 0.5),
+                ),
+                child: Text(
+                  message,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    _toastOverlay = entry;
+    overlay.insert(entry);
+    _toastTimer = Timer(const Duration(milliseconds: 2800), _clearToastOverlay);
   }
 
   @override
@@ -496,10 +594,10 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                 onDanmakuTap: _canDanmaku ? _openDanmakuSheet : null,
                 isPlaying: _castCtrl.isCasting
                     ? (_castCtrl.session.phase == CastPhase.playing)
-                    : _playback.isPlaying,
+                    : (_playback.isPlaying || (_playback.playRequested && (_playback.isBuffering || _playback.isSeeking))),
                 isBuffering: _castCtrl.isCasting
                     ? (_castCtrl.session.phase == CastPhase.launching)
-                    : _playback.isBuffering,
+                    : (_playback.isBuffering || _playback.isSeeking),
                 isOpening: _castCtrl.isCasting ? false : _playback.isOpening,
                 pickerOpen: pickerOpen,
                 loadSessionId: _playback.initSessionId,
@@ -567,6 +665,12 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                     if (_castCtrl.isCasting) {
                       _castCtrl.pushCastVolume(_playback.muted ? 0.0 : _playback.volume);
                     }
+                  },
+                  showAdFilter: widget.allowAdFilter,
+                  adFilterEnabledListenable: AppSettingsManager.instance.adFilterEnabledNotifier,
+                  onToggleAdFilter: () {
+                    final next = !AppSettingsManager.instance.adFilterEnabled;
+                    AppSettingsManager.instance.setAdFilterEnabled(next);
                   },
                 ),
                 onRetry: () {

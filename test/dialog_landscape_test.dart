@@ -166,6 +166,11 @@ void main() {
                     currentSpeed: 1.0,
                     scaleMode: PlayerScaleMode.fit,
                     muted: false,
+                    showAdFilter: true,
+                    adFilterEnabledListenable: ValueNotifier(true),
+                    onToggleAdFilter: () {},
+                    canDanmaku: true,
+                    onOpenDanmaku: () {},
                     onSelectSpeed: (_) {},
                     onSelectScale: (_) {},
                     onToggleMute: () {},
@@ -185,7 +190,9 @@ void main() {
       expect(find.text('播放设置'), findsOneWidget);
       expect(find.text('1.0x 标准'), findsOneWidget);
       expect(find.text('适应'), findsOneWidget);
-      expect(find.text('声音'), findsOneWidget);
+      expect(find.text('静音'), findsOneWidget);
+      expect(find.text('广告过滤'), findsOneWidget);
+      expect(find.text('弹幕与选片'), findsOneWidget);
     });
 
     testWidgets('PlayerCastSheet does not overflow in landscape with multiple devices', (tester) async {

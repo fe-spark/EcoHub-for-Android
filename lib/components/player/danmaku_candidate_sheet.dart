@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../common/app_theme.dart';
 import '../../models/film_models.dart';
 import '../../utils/danmaku_selection_manager.dart';
+import 'danmaku_config_pane.dart';
 import 'danmaku_status.dart';
 
 /// 半屏弹幕管理与选片抽屉（开关控制、加载状态详情、失败重试与候选作品切换）
@@ -85,6 +86,7 @@ class DanmakuCandidateSheet extends StatefulWidget {
 
 class _DanmakuCandidateSheetState extends State<DanmakuCandidateSheet> {
   bool _submitting = false;
+  int _activeTab = 0; // 0: 全网选片, 1: 显示设置
 
   Future<void> _selectCandidate(DanmakuCandidate item) async {
     if (_submitting) return;
@@ -269,11 +271,53 @@ class _DanmakuCandidateSheetState extends State<DanmakuCandidateSheet> {
                   ),
                 ),
 
+              // 4. Tab 切换：全网选片 / 显示设置
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                child: Row(
+                  children: [
+                    for (var idx = 0; idx < 2; idx++) ...[
+                      if (idx > 0) const SizedBox(width: 8),
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => setState(() => _activeTab = idx),
+                          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                          child: Container(
+                            height: 34,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: _activeTab == idx ? AppTheme.accent : AppTheme.bgCard,
+                              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                              border: Border.all(
+                                width: 0.5,
+                                color: _activeTab == idx ? AppTheme.accent : AppTheme.border,
+                              ),
+                            ),
+                            child: Text(
+                              idx == 0 ? '全网选片' : '显示设置',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: _activeTab == idx ? FontWeight.bold : FontWeight.w500,
+                                color: _activeTab == idx ? Colors.white : AppTheme.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+
               const Divider(color: AppTheme.borderSolid, height: 1),
 
-              // 4. 弹幕候选作品列表
+              // 5. Tab 内容区
               Expanded(
-                child: candidates.isEmpty
+                child: _activeTab == 1
+                    ? DanmakuConfigPane(bottomInset: bottomInset)
+                    : candidates.isEmpty
                     ? LayoutBuilder(
                         builder: (context, constraints) => SingleChildScrollView(
                           child: ConstrainedBox(

@@ -1,8 +1,13 @@
 import 'package:ecohub_android/components/player/player_playback_controller.dart';
 import 'package:ecohub_android/components/player/player_view_fallback.dart';
+import 'package:ecohub_android/services/hls_clean_url.dart';
+import 'package:ecohub_android/services/server_compat.dart';
+import 'package:ecohub_android/utils/app_settings_manager.dart';
+import 'package:ecohub_android/utils/server_config_manager.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 
 class _FakeVideoPlayerController extends VideoPlayerController {
@@ -234,6 +239,79 @@ void main() {
       expect(ctrl.errorText, '视频加载失败: Video player had error: MediaCodecVideoRenderer error');
       expect(ctrl.isOpening, isFalse);
       expect(ctrl.isPlaying, isFalse);
+    });
+
+    testWidgets('marks isBuffering when position stalls without platform buffering flag', (tester) async {
+      try {
+        late _FakeVideoPlayerController pvController;
+        final ctrl = PlayerPlaybackController(
+          controllerFactory: (uri, {required VideoViewType viewType}) {
+            pvController = _FakeVideoPlayerController(uri, viewType: viewType);
+            return pvController;
+          },
+        );
+        addTearDown(ctrl.dispose);
+
+        await ctrl.initPlayer('https://example.com/test.m3u8');
+        await tester.pump();
+        expect(ctrl.isBuffering, isFalse);
+
+        // 短于 2s 窗口（正常 1s 粒度更新）不会误报缓冲
+        await tester.pump(const Duration(milliseconds: 1000));
+        expect(ctrl.isBuffering, isFalse);
+
+        // 超过 2s 位置未变化（即使底层 isBuffering 为 false），自动标为缓冲卡顿
+        await tester.pump(const Duration(milliseconds: 1100));
+        expect(ctrl.isBuffering, isTrue);
+
+        // 恢复推进后自动取消缓冲态
+        pvController.value = pvController.value.copyWith(
+          position: const Duration(seconds: 2),
+          isPlaying: true,
+          isBuffering: false,
+        );
+        await tester.pump();
+        expect(ctrl.isBuffering, isFalse);
+
+        // 用户暂停时不会误报缓冲
+        ctrl.pause();
+        await tester.pump(const Duration(milliseconds: 1000));
+        expect(ctrl.isBuffering, isFalse);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    test('triggers onAdFiltered when opening wrapped clean url with removed ads', () async {
+      SharedPreferences.setMockInitialValues({});
+      await ServerConfigManager.instance.init();
+      await ServerConfigManager.instance.setServerUrl('https://eco.example.com');
+      await ServerCompat.instance.updateFromProvideApp({'protocol': 3, 'version': '3.0.0'}, 'test_ad_filter');
+      await AppSettingsManager.instance.init();
+      await AppSettingsManager.instance.setAdFilterEnabled(true);
+
+      final probedUrls = <String>[];
+      final messages = <String>[];
+      final ctrl = PlayerPlaybackController(
+        controllerFactory: (uri, {required VideoViewType viewType}) =>
+            _FakeVideoPlayerController(uri, viewType: viewType),
+        adFilterSummaryFetcher: (cleanUrl) async {
+          probedUrls.add(cleanUrl);
+          return const AdFilterRemovedInfo(removedCount: 2, removedDuration: 9.6);
+        },
+      );
+      addTearDown(() async {
+        ctrl.dispose();
+        await AppSettingsManager.instance.setAdFilterEnabled(false);
+      });
+      ctrl.onAdFiltered = messages.add;
+
+      await ctrl.initPlayer('https://cdn.example.com/vod/test.m3u8');
+      await Future<void>.delayed(Duration.zero);
+
+      expect(probedUrls, hasLength(1));
+      expect(probedUrls.first, contains('/hls/clean?'));
+      expect(messages, ['已跳过 2 段插播广告 · 约 10 秒']);
     });
   });
 }

@@ -20,6 +20,9 @@ class PlayerSettingsSheet extends StatefulWidget {
   final ValueChanged<PlayerScaleMode> onSelectScale;
   final VoidCallback onToggleMute;
   final VoidCallback? onOpenDanmaku;
+  final bool showAdFilter;
+  final ValueListenable<bool>? adFilterEnabledListenable;
+  final VoidCallback? onToggleAdFilter;
 
   const PlayerSettingsSheet({
     super.key,
@@ -35,6 +38,9 @@ class PlayerSettingsSheet extends StatefulWidget {
     required this.onSelectScale,
     required this.onToggleMute,
     this.onOpenDanmaku,
+    this.showAdFilter = false,
+    this.adFilterEnabledListenable,
+    this.onToggleAdFilter,
   });
 
   static void show(
@@ -51,6 +57,9 @@ class PlayerSettingsSheet extends StatefulWidget {
     required ValueChanged<PlayerScaleMode> onSelectScale,
     required VoidCallback onToggleMute,
     VoidCallback? onOpenDanmaku,
+    bool showAdFilter = false,
+    ValueListenable<bool>? adFilterEnabledListenable,
+    VoidCallback? onToggleAdFilter,
   }) {
     showModalBottomSheet(
       context: context,
@@ -70,6 +79,9 @@ class PlayerSettingsSheet extends StatefulWidget {
         onSelectScale: onSelectScale,
         onToggleMute: onToggleMute,
         onOpenDanmaku: onOpenDanmaku,
+        showAdFilter: showAdFilter,
+        adFilterEnabledListenable: adFilterEnabledListenable,
+        onToggleAdFilter: onToggleAdFilter,
       ),
     );
   }
@@ -140,16 +152,20 @@ class _PlayerSettingsSheetState extends State<PlayerSettingsSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+    final bottomMargin = math.max(16.0, bottomInset + 8.0);
+    final maxSheetHeight = math.max(200.0, screen.height - bottomMargin - 16.0);
 
     return Align(
       alignment: Alignment.bottomCenter,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
+        constraints: BoxConstraints(maxWidth: 520, maxHeight: maxSheetHeight),
         child: Container(
           width: double.infinity,
-          margin: EdgeInsets.fromLTRB(16, 0, 16, math.max(16.0, bottomInset + 8.0)),
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+          margin: EdgeInsets.fromLTRB(16, 0, 16, bottomMargin),
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color: const Color(0xF0181A22),
             borderRadius: BorderRadius.circular(20),
@@ -166,208 +182,285 @@ class _PlayerSettingsSheetState extends State<PlayerSettingsSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  const Icon(Icons.settings_rounded, size: 18, color: AppTheme.accent),
-                  const SizedBox(width: 8),
-                  const Text(
-                    '播放设置',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
-                  ),
-                  const Spacer(),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => Navigator.pop(context),
-                    child: Container(
-                      width: 26,
-                      height: 26,
-                      decoration: const BoxDecoration(color: Color(0x1AFFFFFF), shape: BoxShape.circle),
-                      child: const Icon(Icons.close_rounded, size: 14, color: AppTheme.textMuted),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              const Text('播放速度', style: TextStyle(fontSize: 12, color: Color(0x8CFFFFFF))),
-              const SizedBox(height: 8),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
                 child: Row(
-                  children: PlayerSpeed.rates.map((speed) {
-                    final active = (_speed - speed).abs() < 0.01;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: InkWell(
-                        onTap: () {
-                          setState(() => _speed = speed);
-                          widget.onSelectSpeed(speed);
-                        },
-                        borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 150),
-                          height: 36,
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: active ? AppTheme.accent : const Color(0x12FFFFFF),
-                            borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-                            border: Border.all(
-                              color: active ? AppTheme.accent : const Color(0x1AFFFFFF),
-                              width: active ? 1.0 : 0.5,
-                            ),
-                          ),
-                          child: Text(
-                            speed == 1.0 ? '1.0x 标准' : PlayerSpeed.label(speed),
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: active ? FontWeight.bold : FontWeight.w500,
-                              color: active ? Colors.white : AppTheme.textPrimary,
-                            ),
-                          ),
-                        ),
+                  children: [
+                    const Icon(Icons.settings_rounded, size: 18, color: AppTheme.accent),
+                    const SizedBox(width: 8),
+                    const Text(
+                      '播放设置',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                    ),
+                    const Spacer(),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => Navigator.pop(context),
+                      child: Container(
+                        width: 26,
+                        height: 26,
+                        decoration: const BoxDecoration(color: Color(0x1AFFFFFF), shape: BoxShape.circle),
+                        child: const Icon(Icons.close_rounded, size: 14, color: AppTheme.textMuted),
                       ),
-                    );
-                  }).toList(),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 16),
-              const Text('画面填充', style: TextStyle(fontSize: 12, color: Color(0x8CFFFFFF))),
-              const SizedBox(height: 8),
-              Row(
-                children: PlayerScale.modes.map((mode) {
-                  final active = _scale == mode;
-                  return Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.only(right: mode == PlayerScale.modes.last ? 0 : 8),
-                      child: InkWell(
-                        onTap: () {
-                          setState(() => _scale = mode);
-                          widget.onSelectScale(mode);
-                        },
-                        borderRadius: BorderRadius.circular(14),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 150),
-                          height: 52,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: active ? AppTheme.accent : const Color(0x14FFFFFF),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: active ? AppTheme.accent : const Color(0x1FFFFFFF),
-                              width: 0.5,
-                            ),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                PlayerScale.label(mode),
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: active ? Colors.white : const Color(0xD9FFFFFF),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 18),
+                        child: Text('播放速度', style: TextStyle(fontSize: 12, color: Color(0x8CFFFFFF))),
+                      ),
+                      const SizedBox(height: 8),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        physics: const BouncingScrollPhysics(),
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        child: Row(
+                          children: PlayerSpeed.rates.asMap().entries.map((entry) {
+                            final speed = entry.value;
+                            final isLast = entry.key == PlayerSpeed.rates.length - 1;
+                            final active = (_speed - speed).abs() < 0.01;
+                            return Padding(
+                              padding: EdgeInsets.only(right: isLast ? 0 : 8),
+                              child: InkWell(
+                                onTap: () {
+                                  setState(() => _speed = speed);
+                                  widget.onSelectSpeed(speed);
+                                },
+                                borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 150),
+                                  height: 36,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: active ? AppTheme.accent : const Color(0x12FFFFFF),
+                                    borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+                                    border: Border.all(
+                                      color: active ? AppTheme.accent : const Color(0x1AFFFFFF),
+                                      width: active ? 1.0 : 0.5,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    speed == 1.0 ? '1.0x 标准' : PlayerSpeed.label(speed),
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: active ? FontWeight.bold : FontWeight.w500,
+                                      color: active ? Colors.white : AppTheme.textPrimary,
+                                    ),
+                                  ),
                                 ),
                               ),
-                              const SizedBox(height: 3),
-                              Text(
-                                PlayerScale.desc(mode),
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: active ? const Color(0xD9FFFFFF) : const Color(0x73FFFFFF),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Text('画面填充', style: TextStyle(fontSize: 12, color: Color(0x8CFFFFFF))),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: PlayerScale.modes.map((mode) {
+                                final active = _scale == mode;
+                                return Expanded(
+                                  child: Padding(
+                                    padding: EdgeInsets.only(right: mode == PlayerScale.modes.last ? 0 : 8),
+                                    child: InkWell(
+                                      onTap: () {
+                                        setState(() => _scale = mode);
+                                        widget.onSelectScale(mode);
+                                      },
+                                      borderRadius: BorderRadius.circular(14),
+                                      child: AnimatedContainer(
+                                        duration: const Duration(milliseconds: 150),
+                                        height: 52,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          color: active ? AppTheme.accent : const Color(0x14FFFFFF),
+                                          borderRadius: BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: active ? AppTheme.accent : const Color(0x1FFFFFFF),
+                                            width: 0.5,
+                                          ),
+                                        ),
+                                        child: Column(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            Text(
+                                              PlayerScale.label(mode),
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.bold,
+                                                color: active ? Colors.white : const Color(0xD9FFFFFF),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              PlayerScale.desc(mode),
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                color: active ? const Color(0xD9FFFFFF) : const Color(0x73FFFFFF),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                            const SizedBox(height: 16),
+                            _SwitchSettingRow(
+                              icon: _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                              title: '静音',
+                              value: _muted,
+                              onChanged: (next) {
+                                if (next == _muted) return;
+                                setState(() => _muted = next);
+                                widget.onToggleMute();
+                              },
+                            ),
+                            if (widget.showAdFilter && widget.onToggleAdFilter != null) ...[
+                              const SizedBox(height: 10),
+                              _AdFilterRow(
+                                enabledListenable: widget.adFilterEnabledListenable,
+                                onToggle: widget.onToggleAdFilter!,
+                              ),
+                            ],
+                            if (widget.canDanmaku && widget.onOpenDanmaku != null) ...[
+                              const SizedBox(height: 10),
+                              Material(
+                                color: const Color(0x14FFFFFF),
+                                borderRadius: BorderRadius.circular(14),
+                                child: InkWell(
+                                  onTap: () {
+                                    Navigator.pop(context);
+                                    widget.onOpenDanmaku!();
+                                  },
+                                  borderRadius: BorderRadius.circular(14),
+                                  child: SizedBox(
+                                    height: 44,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                                      child: Row(
+                                        children: [
+                                          const Icon(Icons.subtitles_outlined, size: 18, color: Colors.white),
+                                          const SizedBox(width: 8),
+                                          const Text(
+                                            '弹幕与选片',
+                                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Colors.white),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: _buildDanmakuSummary(context),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 16),
-              Material(
-                color: const Color(0x14FFFFFF),
-                borderRadius: BorderRadius.circular(14),
-                child: InkWell(
-                  onTap: () {
-                    setState(() => _muted = !_muted);
-                    widget.onToggleMute();
-                  },
-                  borderRadius: BorderRadius.circular(14),
-                  child: SizedBox(
-                    height: 44,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Row(
-                        children: [
-                          Icon(
-                            _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                            size: 18,
-                            color: Colors.white,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            _muted ? '已静音' : '声音',
-                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Colors.white),
-                          ),
-                          const Spacer(),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: _muted ? const Color(0x1AFFFFFF) : AppTheme.accent,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              _muted ? '关闭' : '开启',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                                color: _muted ? const Color(0xA6FFFFFF) : Colors.white,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              if (widget.canDanmaku && widget.onOpenDanmaku != null) ...[
-                const SizedBox(height: 10),
-                Material(
-                  color: const Color(0x14FFFFFF),
-                  borderRadius: BorderRadius.circular(14),
-                  child: InkWell(
-                    onTap: () {
-                      Navigator.pop(context);
-                      widget.onOpenDanmaku!();
-                    },
-                    borderRadius: BorderRadius.circular(14),
-                    child: SizedBox(
-                      height: 44,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.subtitles_outlined, size: 18, color: Colors.white),
-                            const SizedBox(width: 8),
-                            const Text(
-                              '弹幕与选片',
-                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Colors.white),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: _buildDanmakuSummary(context),
-                            ),
                           ],
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AdFilterRow extends StatelessWidget {
+  final ValueListenable<bool>? enabledListenable;
+  final VoidCallback onToggle;
+
+  const _AdFilterRow({required this.enabledListenable, required this.onToggle});
+
+  @override
+  Widget build(BuildContext context) {
+    final listenable = enabledListenable;
+    if (listenable == null) {
+      return _SwitchSettingRow(
+        icon: Icons.shield_outlined,
+        title: '广告过滤',
+        value: false,
+        onChanged: (_) => onToggle(),
+      );
+    }
+    return ValueListenableBuilder<bool>(
+      valueListenable: listenable,
+      builder: (_, enabled, _) => _SwitchSettingRow(
+        icon: Icons.shield_outlined,
+        title: '广告过滤',
+        value: enabled,
+        onChanged: (next) {
+          if (next != enabled) onToggle();
+        },
+      ),
+    );
+  }
+}
+
+class _SwitchSettingRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  const _SwitchSettingRow({
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0x14FFFFFF),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: () => onChanged(!value),
+        borderRadius: BorderRadius.circular(14),
+        child: SizedBox(
+          height: 44,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                Icon(icon, size: 18, color: Colors.white),
+                const SizedBox(width: 8),
+                Text(
+                  title,
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Colors.white),
+                ),
+                const Spacer(),
+                Switch(
+                  value: value,
+                  activeThumbColor: AppTheme.accent,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  onChanged: onChanged,
+                ),
+              ],
+            ),
           ),
         ),
       ),

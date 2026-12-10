@@ -8,15 +8,22 @@ import 'player_stall_watcher.dart';
 import 'player_device_control_mixin.dart';
 import 'player_hud_tip_mixin.dart';
 import 'player_view_fallback.dart';
+import '../../services/hls_clean_url.dart';
+import '../../utils/app_settings_manager.dart';
+
+typedef AdFilterSummaryFetcher = Future<AdFilterRemovedInfo?> Function(String cleanUrl);
 
 /// 播放器会话与播放状态控制器，管理生命周期、缓冲检测与控制指令
 class PlayerPlaybackController extends ChangeNotifier
     with PlayerDeviceControlMixin, PlayerHudTipMixin {
   final VideoControllerFactory _controllerFactory;
+  final AdFilterSummaryFetcher _adFilterSummaryFetcher;
 
   PlayerPlaybackController({
     @visibleForTesting VideoControllerFactory? controllerFactory,
-  }) : _controllerFactory = controllerFactory ?? PlayerViewFallback.defaultFactory;
+    @visibleForTesting AdFilterSummaryFetcher? adFilterSummaryFetcher,
+  })  : _controllerFactory = controllerFactory ?? PlayerViewFallback.defaultFactory,
+        _adFilterSummaryFetcher = adFilterSummaryFetcher ?? fetchAdFilterSummary;
 
   VideoPlayerController? _controller;
   VideoPlayerController? get controller => _controller;
@@ -24,7 +31,8 @@ class PlayerPlaybackController extends ChangeNotifier
   bool _isPlaying = false;
   bool get isPlaying => _isPlaying;
   bool _isBuffering = false;
-  bool get isBuffering => _isBuffering;
+  bool _isStalled = false;
+  bool get isBuffering => _isBuffering || _isStalled;
   bool _isOpening = true;
   bool get isOpening => _isOpening;
   bool _isCompleted = false;
@@ -55,8 +63,12 @@ class PlayerPlaybackController extends ChangeNotifier
   int get initSessionId => _initSessionId;
   bool _hasSeekedInitial = false;
   int _lastPersistMs = 0;
+  Duration? _lastProgressPos;
   String _lastVideoUrl = '';
   double _lastInitialTime = 0;
+  bool _allowAdFilter = true;
+  bool _openedViaAdFilter = false;
+  bool _adFilterFallbackTried = false;
   VideoViewType _activeViewType = VideoViewType.textureView;
   @visibleForTesting
   VideoViewType get activeViewType => _activeViewType;
@@ -64,6 +76,12 @@ class PlayerPlaybackController extends ChangeNotifier
   VoidCallback? onEnded;
   void Function(double current, double duration)? onProgress;
   VoidCallback? onStateChanged;
+  VoidCallback? onAdFilterFallback;
+  void Function(String message)? onAdFiltered;
+
+  void setAllowAdFilter(bool allow) {
+    _allowAdFilter = allow;
+  }
 
   bool get isReady => _controller != null && _controller!.value.isInitialized && !_isOpening;
 
@@ -94,15 +112,63 @@ class PlayerPlaybackController extends ChangeNotifier
     }
   }
 
+  void _clearStallWatch() {
+    watcher.clearStallWatch();
+    _isStalled = false;
+    _lastProgressPos = null;
+  }
+
+  void _onProgressStalled(VideoPlayerController c) {
+    if (c != _controller ||
+        !_playRequested ||
+        _isOpening ||
+        _isCompleted ||
+        isDragging ||
+        _isSeeking ||
+        _isBuffering ||
+        _isStalled) {
+      return;
+    }
+    _isStalled = true;
+    notifyListeners();
+    onStateChanged?.call();
+  }
+
+  void _updateStallWatch(
+    VideoPlayerController c, {
+    required bool buffering,
+    required Duration pos,
+    required Duration dur,
+    required bool completed,
+  }) {
+    final nearEnd = dur > Duration.zero && pos >= dur - const Duration(milliseconds: 300);
+    if (!_playRequested || _isOpening || completed || isDragging || _isSeeking || buffering || nearEnd) {
+      watcher.clearStallWatch();
+      _isStalled = false;
+      _lastProgressPos = pos;
+      return;
+    }
+    final advanced = _lastProgressPos == null ? pos > Duration.zero : pos != _lastProgressPos!;
+    if (advanced) {
+      _lastProgressPos = pos;
+      _isStalled = false;
+      watcher.armStallWatch(() => _onProgressStalled(c), active: true);
+    } else if (!_isStalled) {
+      watcher.armStallWatch(() => _onProgressStalled(c), active: true, reset: false);
+    }
+  }
+
   void _handleOpenTimeout(int sessionId) {
     if (sessionId != _initSessionId || !_isOpening) return;
     watcher.clearOpenWatch();
+    _clearStallWatch();
+    _detachAndDisposeController(pauseFirst: false);
+    if (_tryAdFilterFallback(sessionId)) return;
     _initSessionId++;
     _isOpening = false;
     _isBuffering = false;
     _playRequested = false;
     _errorText = '视频打开超时(${PlayerStallWatcher.openTimeoutMs ~/ 1000}s)';
-    _detachAndDisposeController(pauseFirst: false);
     notifyListeners();
     onStateChanged?.call();
   }
@@ -123,6 +189,7 @@ class PlayerPlaybackController extends ChangeNotifier
     _initSessionId++;
     _isOpening = true;
     _isBuffering = true;
+    _clearStallWatch();
     _isPlaying = false;
     _playRequested = true;
     _isCompleted = false;
@@ -140,7 +207,12 @@ class PlayerPlaybackController extends ChangeNotifier
     _handleInitFailure(sessionId, error);
   }
 
-  Future<void> initPlayer(String videoUrl, {double initialTime = 0, bool autoPlay = true}) async {
+  Future<void> initPlayer(
+    String videoUrl, {
+    double initialTime = 0,
+    bool autoPlay = true,
+    bool? useAdFilter,
+  }) async {
     final sessionId = ++_initSessionId;
     watcher.dispose();
 
@@ -152,8 +224,14 @@ class PlayerPlaybackController extends ChangeNotifier
     final url = videoUrl.trim();
     _lastVideoUrl = url;
     _lastInitialTime = initialTime;
+    final allowThisOpen = useAdFilter ?? _allowAdFilter;
+    if (allowThisOpen) {
+      _adFilterFallbackTried = false;
+    }
+    _openedViaAdFilter = false;
     if (url.isEmpty) {
       watcher.clearOpenWatch();
+      _clearStallWatch();
       _isOpening = false;
       _isBuffering = false;
       _isPlaying = false;
@@ -166,6 +244,7 @@ class PlayerPlaybackController extends ChangeNotifier
 
     _isOpening = true;
     _isBuffering = true;
+    _clearStallWatch();
     _isPlaying = false;
     _playRequested = autoPlay;
     _isCompleted = false;
@@ -179,8 +258,14 @@ class PlayerPlaybackController extends ChangeNotifier
     }, isOpening: true);
 
     try {
+      final playUrl = resolveHlsCleanUrl(
+        url,
+        enabled: AppSettingsManager.instance.adFilterEnabled,
+        allowAdFilter: allowThisOpen,
+      );
+      _openedViaAdFilter = playUrl != url;
       final opened = await PlayerViewFallback.openController(
-        uri: Uri.parse(url),
+        uri: Uri.parse(playUrl),
         factory: _controllerFactory,
         isStale: () => sessionId != _initSessionId,
       );
@@ -209,20 +294,47 @@ class PlayerPlaybackController extends ChangeNotifier
 
       if (sessionId == _initSessionId) {
         _isOpening = false;
-        _isBuffering = false;
+        _isBuffering = newController.value.isBuffering;
         _errorText = '';
         _totalDuration = newController.value.duration;
         _isPlaying = autoPlay;
         _playRequested = autoPlay;
+        _lastProgressPos = newController.value.position;
+        if (autoPlay && !_isBuffering) {
+          watcher.armStallWatch(() => _onProgressStalled(newController), active: true);
+        }
         armHideHud();
         notifyListeners();
         onStateChanged?.call();
+        if (_openedViaAdFilter && !_adFilterFallbackTried) {
+          _notifyAdFilterSummary(sessionId, playUrl);
+        }
       }
     } catch (e) {
       watcher.clearOpenWatch();
       await _detachAndDisposeController(pauseFirst: false);
+      if (_tryAdFilterFallback(sessionId)) return;
       _handleInitFailure(sessionId, e);
     }
+  }
+
+  Future<void> _notifyAdFilterSummary(int sessionId, String cleanUrl) async {
+    final info = await _adFilterSummaryFetcher(cleanUrl);
+    if (info == null || sessionId != _initSessionId || !_openedViaAdFilter || _adFilterFallbackTried) {
+      return;
+    }
+    onAdFiltered?.call(formatAdFilterSummaryText(info));
+  }
+
+  bool _tryAdFilterFallback(int sessionId) {
+    if (sessionId != _initSessionId || !_openedViaAdFilter || _adFilterFallbackTried) {
+      return false;
+    }
+    _adFilterFallbackTried = true;
+    final shouldPlay = _playRequested || _isPlaying;
+    onAdFilterFallback?.call();
+    initPlayer(_lastVideoUrl, autoPlay: shouldPlay, useAdFilter: false);
+    return true;
   }
 
   void _handleRuntimePlayerError(String desc) {
@@ -236,8 +348,10 @@ class PlayerPlaybackController extends ChangeNotifier
       initPlayer(_lastVideoUrl, initialTime: resumeSec, autoPlay: shouldPlay);
       return;
     }
+    if (_tryAdFilterFallback(_initSessionId)) return;
     watcher.clearOpenWatch();
     watcher.clearSeekWatch();
+    _clearStallWatch();
     watcher.clearHide();
     _safeSetWakelock(false);
     _isOpening = false;
@@ -265,6 +379,8 @@ class PlayerPlaybackController extends ChangeNotifier
 
     if ((playing || pos > Duration.zero) && _isOpening) _isOpening = false;
     if (isDragging || _isSeeking) {
+      watcher.clearStallWatch();
+      _isStalled = false;
       if (dur != _totalDuration || buffering != _isBuffering) {
         _totalDuration = dur;
         _isBuffering = buffering;
@@ -290,6 +406,7 @@ class PlayerPlaybackController extends ChangeNotifier
         _playRequested = false;
         _isPlaying = false;
       }
+      _updateStallWatch(c, buffering: buffering, pos: pos, dur: dur, completed: completed);
       watcher.clearSeekWatch();
 
       final now = DateTime.now().millisecondsSinceEpoch;
@@ -326,6 +443,7 @@ class PlayerPlaybackController extends ChangeNotifier
       _safeSetWakelock(false);
       _isPlaying = false;
       _isBuffering = false;
+      _clearStallWatch();
       setShowHudInternal(true);
       watcher.clearHide();
     } else {
@@ -333,6 +451,8 @@ class PlayerPlaybackController extends ChangeNotifier
       c.play();
       _safeSetWakelock(true);
       _isPlaying = true;
+      _lastProgressPos = c.value.position;
+      watcher.armStallWatch(() => _onProgressStalled(c), active: true);
       armHideHud();
     }
     notifyListeners();
@@ -349,6 +469,8 @@ class PlayerPlaybackController extends ChangeNotifier
     c.play();
     _safeSetWakelock(true);
     _isPlaying = true;
+    _lastProgressPos = c.value.position;
+    watcher.armStallWatch(() => _onProgressStalled(c), active: true);
     notifyListeners();
   }
 
@@ -360,6 +482,7 @@ class PlayerPlaybackController extends ChangeNotifier
     _safeSetWakelock(false);
     _isPlaying = false;
     _isBuffering = false;
+    _clearStallWatch();
     watcher.clearHide();
     notifyListeners();
   }
@@ -368,6 +491,7 @@ class PlayerPlaybackController extends ChangeNotifier
     _initSessionId++;
     watcher.clearOpenWatch();
     watcher.clearSeekWatch();
+    _clearStallWatch();
     watcher.clearHide();
     _safeSetWakelock(false);
     _isPlaying = false;
@@ -386,6 +510,7 @@ class PlayerPlaybackController extends ChangeNotifier
     _isPlaying = false;
     _playRequested = false;
     _isBuffering = false;
+    _clearStallWatch();
     setShowHudInternal(true);
     watcher.clearHide();
     notifyListeners();
@@ -411,6 +536,7 @@ class PlayerPlaybackController extends ChangeNotifier
     _initSessionId++;
     watcher.clearOpenWatch();
     watcher.clearSeekWatch();
+    _clearStallWatch();
     watcher.clearHide();
     _safeSetWakelock(false);
     _detachAndDisposeController();
@@ -432,6 +558,7 @@ class PlayerPlaybackController extends ChangeNotifier
     clearDragPreviewInternal();
     _currentPosition = target;
     _isSeeking = true;
+    _clearStallWatch();
 
     if (_isCompleted && target < _totalDuration) {
       _isCompleted = false;
@@ -461,6 +588,10 @@ class PlayerPlaybackController extends ChangeNotifier
     } finally {
       _isSeeking = false;
       watcher.clearSeekWatch();
+      if (_playRequested && c == _controller && !_isCompleted && !_isBuffering) {
+        _lastProgressPos = c.value.position;
+        watcher.armStallWatch(() => _onProgressStalled(c), active: true);
+      }
       notifyListeners();
     }
   }
