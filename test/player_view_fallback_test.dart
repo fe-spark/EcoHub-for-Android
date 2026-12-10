@@ -235,5 +235,46 @@ void main() {
       expect(ctrl.isOpening, isFalse);
       expect(ctrl.isPlaying, isFalse);
     });
+
+    testWidgets('marks isBuffering when position stalls without platform buffering flag', (tester) async {
+      try {
+        late _FakeVideoPlayerController pvController;
+        final ctrl = PlayerPlaybackController(
+          controllerFactory: (uri, {required VideoViewType viewType}) {
+            pvController = _FakeVideoPlayerController(uri, viewType: viewType);
+            return pvController;
+          },
+        );
+        addTearDown(ctrl.dispose);
+
+        await ctrl.initPlayer('https://example.com/test.m3u8');
+        await tester.pump();
+        expect(ctrl.isBuffering, isFalse);
+
+        // 短于 2s 窗口（正常 1s 粒度更新）不会误报缓冲
+        await tester.pump(const Duration(milliseconds: 1000));
+        expect(ctrl.isBuffering, isFalse);
+
+        // 超过 2s 位置未变化（即使底层 isBuffering 为 false），自动标为缓冲卡顿
+        await tester.pump(const Duration(milliseconds: 1100));
+        expect(ctrl.isBuffering, isTrue);
+
+        // 恢复推进后自动取消缓冲态
+        pvController.value = pvController.value.copyWith(
+          position: const Duration(seconds: 2),
+          isPlaying: true,
+          isBuffering: false,
+        );
+        await tester.pump();
+        expect(ctrl.isBuffering, isFalse);
+
+        // 用户暂停时不会误报缓冲
+        ctrl.pause();
+        await tester.pump(const Duration(milliseconds: 1000));
+        expect(ctrl.isBuffering, isFalse);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
   });
 }

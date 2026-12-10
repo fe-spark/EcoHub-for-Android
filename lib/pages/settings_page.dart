@@ -229,6 +229,9 @@ class _SettingsPageState extends State<SettingsPage> {
                               valueListenable: AppSettingsManager.instance.danmakuEnabledNotifier,
                               builder: (context, danmakuEnabled, _) {
                                 return ValueListenableBuilder<bool>(
+                                  valueListenable: AppSettingsManager.instance.adFilterEnabledNotifier,
+                                  builder: (context, adFilterEnabled, _) {
+                                return ValueListenableBuilder<bool>(
                                   valueListenable: AppSettingsManager.instance.autoPlayNextNotifier,
                                   builder: (context, autoPlayNext, _) {
                                     return Container(
@@ -263,9 +266,18 @@ class _SettingsPageState extends State<SettingsPage> {
                                             value: danmakuEnabled,
                                             onChanged: (v) => AppSettingsManager.instance.setDanmakuEnabled(v),
                                           ),
+                                          _cardDivider(),
+                                          _buildSwitchRow(
+                                            title: '广告过滤',
+                                            subtitle: '播放时跳过 M3U8 插播广告，直播不生效',
+                                            value: adFilterEnabled,
+                                            onChanged: (v) => AppSettingsManager.instance.setAdFilterEnabled(v),
+                                          ),
                                         ],
                                       ),
                                     );
+                                  },
+                                );
                                   },
                                 );
                               },
