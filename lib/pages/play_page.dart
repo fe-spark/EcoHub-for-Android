@@ -76,6 +76,7 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
   final ValueNotifier<DanmakuLoadState> _danmakuLoadState = ValueNotifier(const DanmakuLoadState());
   DanmakuStatus? _danmakuStatus;
   int _danmakuReloadToken = 0;
+  final Set<String> _reportedPlaySources = {};
 
   @override
   void initState() {
@@ -219,18 +220,22 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
       if (!mounted) return;
 
       final detail = info.detail;
-      if (_name.isEmpty) {
-        final openedSource = sourceId.isNotEmpty ? sourceId : info.currentPlayFrom;
-        HttpClient.instance.trackView(
-          'play',
-          _filmId,
-          'PlayPage',
-          '',
-          detail.descriptor.cName,
-          detail.name,
-          openedSource,
-        );
+      final resolvedPlayingId = info.currentPlayFrom.isNotEmpty
+          ? info.currentPlayFrom
+          : (detail.list.isNotEmpty ? detail.list.first.id : sourceId);
+      PlaySource? resolvedSource;
+      for (final s in detail.list) {
+        if (s.id == resolvedPlayingId) {
+          resolvedSource = s;
+          break;
+        }
       }
+      _trackPlaySource(
+        resolvedPlayingId,
+        source: resolvedSource,
+        cName: detail.descriptor.cName,
+        filmName: detail.name,
+      );
       setState(() {
         _name = detail.name;
         _picture = detail.picture;
@@ -293,6 +298,33 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
     return _sources.isNotEmpty ? _sources.first : null;
   }
 
+  void _trackPlaySource(
+    String targetSourceId, {
+    PlaySource? source,
+    String cName = '',
+    String filmName = '',
+  }) {
+    final resolvedId = targetSourceId.trim();
+    if (_filmId.isEmpty || resolvedId.isEmpty) return;
+    final resolvedSource = source ?? _findSource(resolvedId);
+    final collectSource =
+        (resolvedSource != null && resolvedSource.sourceId.trim().isNotEmpty)
+            ? resolvedSource.sourceId.trim()
+            : resolvedId;
+    final dedupKey = '$_filmId:$collectSource';
+    if (_reportedPlaySources.contains(dedupKey)) return;
+    _reportedPlaySources.add(dedupKey);
+    HttpClient.instance.trackView(
+      'play',
+      _filmId,
+      'PlayPage',
+      '',
+      cName.isNotEmpty ? cName : (_descriptor?.cName ?? ''),
+      filmName.isNotEmpty ? filmName : _name,
+      collectSource,
+    );
+  }
+
   void _selectEpisode(String sourceId, int index) {
     if (_playingSourceId == sourceId && _episodeIndex == index && _playUrl.isNotEmpty) {
       return;
@@ -300,6 +332,7 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
     final source = _findSource(sourceId);
     if (source == null || index < 0 || index >= source.linkList.length) return;
     final ep = source.linkList[index];
+    final sourceChanged = _playingSourceId != sourceId;
 
     setState(() {
       _playingSourceId = sourceId;
@@ -313,6 +346,9 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
       _playTitle = '$_name · ${ep.episode}';
       _sourceName = source.name;
     });
+    if (sourceChanged) {
+      _trackPlaySource(sourceId, source: source);
+    }
     _persistHistory(0, 0);
   }
 
@@ -373,6 +409,7 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
     if (id.isEmpty || id == _filmId) return;
 
     _filmId = id;
+    _reportedPlaySources.clear();
     final resume = await PlayResume.fromHistory(_filmId);
     if (!mounted) return;
     setState(() {

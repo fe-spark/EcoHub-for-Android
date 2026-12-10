@@ -129,10 +129,12 @@ void main() {
     HttpOverrides.global = null;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     String? receivedKey;
+    String? receivedPath;
     Map<String, dynamic>? receivedBody;
 
     server.listen((HttpRequest req) async {
       receivedKey = req.headers.value('X-Provide-Key');
+      receivedPath = req.uri.path;
       final bodyStr = await utf8.decodeStream(req);
       receivedBody = jsonDecode(bodyStr);
       req.response.statusCode = 200;
@@ -150,6 +152,7 @@ void main() {
       await Future.delayed(const Duration(milliseconds: 50));
     }
 
+    expect(receivedPath, '/api/stats/view');
     expect(receivedKey, 'secret123');
     expect(receivedBody?['resource_cat'], '电影');
     expect(receivedBody?['resource_title'], '测试片');
