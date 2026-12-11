@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../utils/server_config_manager.dart';
 import '../utils/source_guard.dart';
 import '../utils/app_version_util.dart';
+import '../utils/telemetry_reporter.dart';
 import '../services/server_compat.dart';
 
 class ApiResponse {
@@ -151,6 +152,14 @@ class HttpClient {
         } catch (_) {}
         _checkPrivateIntercept(res.statusCode, parsedBody, errMsg);
         _checkMaintenanceIntercept(res.statusCode, errMsg);
+        if (res.statusCode >= 500 && res.statusCode != 503) {
+          TelemetryReporter.instance.captureError(
+            HttpStatusException(res.statusCode, errMsg),
+            null,
+            'android.api',
+            {'http.status': '${res.statusCode}', 'url': url},
+          );
+        }
         throw HttpStatusException(res.statusCode, errMsg);
       }
       final body = jsonDecode(utf8.decode(res.bodyBytes));
@@ -175,6 +184,7 @@ class HttpClient {
     String resourceTitle = '',
     String collectSource = '',
   ]) {
+    if (!TelemetryReporter.instance.isAnalyticsEnabled) return;
     _sendTrack(
       action,
       resource,
@@ -495,6 +505,14 @@ class HttpClient {
         if (interceptOnAuthFail) {
           _checkPrivateIntercept(res.statusCode, parsedBody, errMsg);
           _checkMaintenanceIntercept(res.statusCode, errMsg);
+        }
+        if (res.statusCode >= 500 && res.statusCode != 503) {
+          TelemetryReporter.instance.captureError(
+            HttpStatusException(res.statusCode, errMsg),
+            null,
+            'android.api',
+            {'http.status': '${res.statusCode}', 'url': url},
+          );
         }
         throw HttpStatusException(res.statusCode, errMsg);
       }

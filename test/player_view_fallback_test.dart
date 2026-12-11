@@ -1,9 +1,7 @@
 import 'package:ecohub_android/components/player/player_playback_controller.dart';
 import 'package:ecohub_android/components/player/player_view_fallback.dart';
 import 'package:ecohub_android/services/hls_clean_url.dart';
-import 'package:ecohub_android/services/server_compat.dart';
 import 'package:ecohub_android/utils/app_settings_manager.dart';
-import 'package:ecohub_android/utils/server_config_manager.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -282,23 +280,23 @@ void main() {
       }
     });
 
-    test('triggers onAdFiltered when opening wrapped clean url with removed ads', () async {
+    test('plays cloud clean url and falls back to the original stream', () async {
       SharedPreferences.setMockInitialValues({});
-      await ServerConfigManager.instance.init();
-      await ServerConfigManager.instance.setServerUrl('https://eco.example.com');
-      await ServerCompat.instance.updateFromProvideApp({'protocol': 3, 'version': '3.0.0'}, 'test_ad_filter');
       await AppSettingsManager.instance.init();
       await AppSettingsManager.instance.setAdFilterEnabled(true);
 
-      final probedUrls = <String>[];
       final messages = <String>[];
+      final openedUris = <Uri>[];
       final ctrl = PlayerPlaybackController(
-        controllerFactory: (uri, {required VideoViewType viewType}) =>
-            _FakeVideoPlayerController(uri, viewType: viewType),
-        adFilterSummaryFetcher: (cleanUrl) async {
-          probedUrls.add(cleanUrl);
-          return const AdFilterRemovedInfo(removedCount: 2, removedDuration: 9.6);
+        controllerFactory: (uri, {required VideoViewType viewType}) {
+          openedUris.add(uri);
+          return _FakeVideoPlayerController(uri, viewType: viewType);
         },
+        cloudPlanner: (rawUrl, {required enabled, required allowAdFilter}) {
+          if (!enabled || !allowAdFilter) return CloudHlsPlay(playUrl: rawUrl);
+          return const CloudHlsPlay(playUrl: 'http://127.0.0.1:18080/clean.m3u8?id=1', viaCloud: true);
+        },
+        summaryReader: (_) async => '已跳过 2 段插播广告 · 约 10 秒',
       );
       addTearDown(() async {
         ctrl.dispose();
@@ -309,9 +307,45 @@ void main() {
       await ctrl.initPlayer('https://cdn.example.com/vod/test.m3u8');
       await Future<void>.delayed(Duration.zero);
 
-      expect(probedUrls, hasLength(1));
-      expect(probedUrls.first, contains('/hls/clean?'));
+      expect(openedUris, [Uri.parse('http://127.0.0.1:18080/clean.m3u8?id=1')]);
       expect(messages, ['已跳过 2 段插播广告 · 约 10 秒']);
+
+      messages.clear();
+      final zeroCtrl = PlayerPlaybackController(
+        controllerFactory: (uri, {required VideoViewType viewType}) {
+          return _FakeVideoPlayerController(uri, viewType: viewType);
+        },
+        cloudPlanner: (rawUrl, {required enabled, required allowAdFilter}) {
+          if (!enabled || !allowAdFilter) return CloudHlsPlay(playUrl: rawUrl);
+          return CloudHlsPlay(playUrl: rawUrl, viaCloud: true);
+        },
+        summaryReader: (_) async => '广告过滤已开启 · 跳过 0 段广告',
+      );
+      addTearDown(zeroCtrl.dispose);
+      zeroCtrl.onAdFiltered = messages.add;
+
+      await zeroCtrl.initPlayer('https://cdn.example.com/vod/clean.m3u8');
+      await Future<void>.delayed(Duration.zero);
+      expect(messages, ['广告过滤已开启 · 跳过 0 段广告']);
+
+      final fallbackCtrl = PlayerPlaybackController(
+        controllerFactory: (uri, {required VideoViewType viewType}) {
+          if (uri.host == '127.0.0.1') {
+            throw StateError('filtered manifest failed');
+          }
+          return _FakeVideoPlayerController(uri, viewType: viewType);
+        },
+        cloudPlanner: (rawUrl, {required enabled, required allowAdFilter}) {
+          if (!enabled || !allowAdFilter) return CloudHlsPlay(playUrl: rawUrl);
+          return const CloudHlsPlay(playUrl: 'http://127.0.0.1:18080/clean.m3u8?id=2', viaCloud: true);
+        },
+        summaryReader: (_) async => null,
+      );
+      addTearDown(fallbackCtrl.dispose);
+
+      await fallbackCtrl.initPlayer('https://cdn.example.com/vod/resume.m3u8', initialTime: 185);
+      await Future<void>.delayed(Duration.zero);
+      expect(fallbackCtrl.controller?.value.position, const Duration(seconds: 185));
     });
   });
 }

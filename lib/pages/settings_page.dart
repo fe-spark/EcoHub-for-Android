@@ -269,7 +269,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                           _cardDivider(),
                                           _buildSwitchRow(
                                             title: '广告过滤',
-                                            subtitle: '播放时跳过 M3U8 插播广告，直播不生效',
+                                            subtitle: '实验性 · 跳过 M3U8 插播广告，可能影响起播速度',
                                             value: adFilterEnabled,
                                             onChanged: (v) => AppSettingsManager.instance.setAdFilterEnabled(v),
                                           ),

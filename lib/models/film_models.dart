@@ -34,6 +34,7 @@ class BasicConfig {
   final bool noticeShowInApp;
   final String noticeAppVersion;
   final String noticeVersion;
+  final TelemetryConfig telemetry;
 
   BasicConfig({
     this.siteName = 'EcoHub',
@@ -55,7 +56,58 @@ class BasicConfig {
     this.noticeShowInApp = true,
     this.noticeAppVersion = '',
     this.noticeVersion = '',
+    this.telemetry = const TelemetryConfig(),
   });
+}
+
+/// 服务端下发的非敏感遥测与监控配置
+class TelemetryConfig {
+  final bool analyticsEnabled;
+  final bool sentryEnabled;
+  final String sentryDsn;
+  final String sentryEnvironment;
+  final double sentryTracesSampleRate;
+
+  const TelemetryConfig({
+    this.analyticsEnabled = true,
+    this.sentryEnabled = false,
+    this.sentryDsn = '',
+    this.sentryEnvironment = 'production',
+    this.sentryTracesSampleRate = 0.1,
+  });
+
+  factory TelemetryConfig.fromJson(Map<String, dynamic> json) {
+    final sentryRaw = json['sentry'];
+    final sentry = sentryRaw is Map
+        ? sentryRaw.map((k, v) => MapEntry('$k', v))
+        : <String, dynamic>{};
+    final rateRaw = sentry['tracesSampleRate'];
+    double rate = 0.1;
+    if (rateRaw is num) {
+      rate = rateRaw.toDouble().clamp(0.0, 1.0);
+    }
+    return TelemetryConfig(
+      analyticsEnabled: json['analyticsEnabled'] is bool
+          ? json['analyticsEnabled'] as bool
+          : true,
+      sentryEnabled: sentry['enabled'] == true,
+      sentryDsn: '${sentry['dsn'] ?? ''}'.trim(),
+      sentryEnvironment: '${sentry['environment'] ?? 'production'}'.trim().isNotEmpty
+          ? '${sentry['environment']}'.trim()
+          : 'production',
+      sentryTracesSampleRate: rate,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'analyticsEnabled': analyticsEnabled,
+        'sentry': {
+          'enabled': sentryEnabled,
+          'dsn': sentryDsn,
+          'environment': sentryEnvironment,
+          'tracesSampleRate': sentryTracesSampleRate,
+        },
+      };
 }
 
 /// 影片分类条目

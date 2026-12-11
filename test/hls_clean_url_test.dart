@@ -4,85 +4,58 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
-  test('仅在 v3 + 开启 + 点播 + HTTP M3U8 时包装清洗接口', () {
-    const raw = 'https://cdn.example.com/vod/index.m3u8?token=abc';
-
+  test('buildHlsCleanUrl only rewrites http m3u8 and keeps the provide key', () {
+    expect(isHttpM3u8Url('https://cdn.example.com/vod/index.m3u8?k=1'), isTrue);
+    expect(isHttpM3u8Url('https://cdn.example.com/vod/video.mp4'), isFalse);
     expect(
-      resolveHlsCleanUrl(
-        raw,
-        enabled: true,
-        allowAdFilter: true,
-        apiBaseOverride: 'https://eco.example.com/api',
-        provideKeyOverride: 'k123',
-        isV3Override: true,
+      buildHlsCleanUrl(
+        'https://cdn.example.com/vod/a.m3u8?x=1',
+        apiBase: 'https://eco.example.com/api',
+        provideKey: 'a+b',
       ),
-      'https://eco.example.com/api/hls/clean?u=https%3A%2F%2Fcdn.example.com%2Fvod%2Findex.m3u8%3Ftoken%3Dabc&key=k123',
+      'https://eco.example.com/api/hls/clean?u=https%3A%2F%2Fcdn.example.com%2Fvod%2Fa.m3u8%3Fx%3D1&key=a%2Bb',
     );
-
-    // 关闭、直播禁用、非 v3、非 m3u8 均原样返回
-    expect(
-      resolveHlsCleanUrl(raw, enabled: false, allowAdFilter: true, apiBaseOverride: 'https://eco.example.com/api', isV3Override: true),
-      raw,
-    );
-    expect(
-      resolveHlsCleanUrl(raw, enabled: true, allowAdFilter: false, apiBaseOverride: 'https://eco.example.com/api', isV3Override: true),
-      raw,
-    );
-    expect(
-      resolveHlsCleanUrl(raw, enabled: true, allowAdFilter: true, apiBaseOverride: 'https://eco.example.com/api', isV3Override: false),
-      raw,
-    );
-    expect(
-      resolveHlsCleanUrl('https://cdn.example.com/vod/movie.mp4', enabled: true, allowAdFilter: true, apiBaseOverride: 'https://eco.example.com/api', isV3Override: true),
-      'https://cdn.example.com/vod/movie.mp4',
-    );
+    expect(buildHlsCleanUrl('https://cdn.example.com/a.mp4', apiBase: 'https://eco.example.com/api'), isNull);
+    expect(buildHlsCleanUrl('https://cdn.example.com/a.m3u8', apiBase: ''), isNull);
   });
 
-  test('parseAdFilterRemovedHeader 与 formatAdFilterSummaryText 正确解析过滤统计', () {
-    expect(parseAdFilterRemovedHeader(null), isNull);
-    expect(parseAdFilterRemovedHeader('0,0'), isNull);
-    final info = parseAdFilterRemovedHeader('3, 14.6');
-    expect(info, isNotNull);
-    expect(info!.removedCount, 3);
-    expect(info.removedDuration, closeTo(14.6, 0.01));
-    expect(formatAdFilterSummaryText(info), '已跳过 3 段插播广告 · 约 15 秒');
+  test('readCleanPlaylistInfo ignores master playlists', () {
+    const media = '#EXTM3U\n#EXTINF:5,\n0001.ts\n#EXT-X-ENDLIST';
+    const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n3000k/index.m3u8';
+    expect(readCleanPlaylistInfo(null, master), isNull);
+    final zero = readCleanPlaylistInfo(null, media);
+    expect(zero?.removedCount, 0);
+    expect(formatAdFilterSummary(0, 0), '广告过滤已开启 · 跳过 0 段广告');
+    final hit = readCleanPlaylistInfo('2,9.6', media);
+    expect(hit?.removedCount, 2);
+    expect(formatAdFilterSummary(hit!.removedCount, hit.removedDuration), '已跳过 2 段插播广告 · 约 10 秒');
   });
 
-  test('fetchAdFilterSummary 支持直接媒体清单与 Master->Media 两跳提取响应头', () async {
-    final mock = MockClient((req) async {
-      if (req.url.toString() == 'https://eco.example.com/api/hls/clean?u=master') {
+  test('readCloudAdFilterSummary follows rewritten master playlist sub-url', () async {
+    final requested = <String>[];
+    final mockClient = MockClient((req) async {
+      requested.add(req.url.toString());
+      if (req.url.queryParameters['u']?.endsWith('master.m3u8') ?? false) {
         return http.Response(
-          '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=3000000\n/api/hls/clean?u=media\n',
+          '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n/api/hls/clean?u=https%3A%2F%2Fcdn.example.com%2Fsub%2Findex.m3u8&key=sec',
           200,
         );
       }
-      if (req.url.toString() == 'https://eco.example.com/api/hls/clean?u=media') {
-        return http.Response(
-          '#EXTM3U\n#EXTINF:5,\nseg.ts\n#EXT-X-ENDLIST\n',
-          200,
-          headers: {'x-adfilter-removed': '2,10.2'},
-        );
-      }
-      return http.Response('err', 502);
+      return http.Response(
+        '#EXTM3U\n#EXTINF:5,\nhttps://cdn.example.com/sub/0001.ts\n#EXT-X-ENDLIST',
+        200,
+        headers: {'x-adfilter-removed': '3,14.8'},
+      );
     });
 
-    final fromMedia = await fetchAdFilterSummary(
-      'https://eco.example.com/api/hls/clean?u=media',
-      client: mock,
+    final summary = await readCloudAdFilterSummary(
+      'https://eco.example.com/api/hls/clean?u=https%3A%2F%2Fcdn.example.com%2Fmaster.m3u8&key=sec',
+      client: mockClient,
     );
-    expect(fromMedia?.removedCount, 2);
-
-    final fromMaster = await fetchAdFilterSummary(
-      'https://eco.example.com/api/hls/clean?u=master',
-      client: mock,
-    );
-    expect(fromMaster?.removedCount, 2);
-    expect(formatAdFilterSummaryText(fromMaster!), '已跳过 2 段插播广告 · 约 10 秒');
-
-    final failed = await fetchAdFilterSummary(
-      'https://eco.example.com/api/hls/clean?u=fail',
-      client: mock,
-    );
-    expect(failed, isNull);
+    expect(summary, '已跳过 3 段插播广告 · 约 15 秒');
+    expect(requested, [
+      'https://eco.example.com/api/hls/clean?u=https%3A%2F%2Fcdn.example.com%2Fmaster.m3u8&key=sec',
+      'https://eco.example.com/api/hls/clean?u=https%3A%2F%2Fcdn.example.com%2Fsub%2Findex.m3u8&key=sec',
+    ]);
   });
 }

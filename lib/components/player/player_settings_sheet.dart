@@ -20,9 +20,6 @@ class PlayerSettingsSheet extends StatefulWidget {
   final ValueChanged<PlayerScaleMode> onSelectScale;
   final VoidCallback onToggleMute;
   final VoidCallback? onOpenDanmaku;
-  final bool showAdFilter;
-  final ValueListenable<bool>? adFilterEnabledListenable;
-  final VoidCallback? onToggleAdFilter;
 
   const PlayerSettingsSheet({
     super.key,
@@ -38,9 +35,6 @@ class PlayerSettingsSheet extends StatefulWidget {
     required this.onSelectScale,
     required this.onToggleMute,
     this.onOpenDanmaku,
-    this.showAdFilter = false,
-    this.adFilterEnabledListenable,
-    this.onToggleAdFilter,
   });
 
   static void show(
@@ -57,9 +51,6 @@ class PlayerSettingsSheet extends StatefulWidget {
     required ValueChanged<PlayerScaleMode> onSelectScale,
     required VoidCallback onToggleMute,
     VoidCallback? onOpenDanmaku,
-    bool showAdFilter = false,
-    ValueListenable<bool>? adFilterEnabledListenable,
-    VoidCallback? onToggleAdFilter,
   }) {
     showModalBottomSheet(
       context: context,
@@ -79,9 +70,6 @@ class PlayerSettingsSheet extends StatefulWidget {
         onSelectScale: onSelectScale,
         onToggleMute: onToggleMute,
         onOpenDanmaku: onOpenDanmaku,
-        showAdFilter: showAdFilter,
-        adFilterEnabledListenable: adFilterEnabledListenable,
-        onToggleAdFilter: onToggleAdFilter,
       ),
     );
   }
@@ -332,13 +320,6 @@ class _PlayerSettingsSheetState extends State<PlayerSettingsSheet> {
                                 widget.onToggleMute();
                               },
                             ),
-                            if (widget.showAdFilter && widget.onToggleAdFilter != null) ...[
-                              const SizedBox(height: 10),
-                              _AdFilterRow(
-                                enabledListenable: widget.adFilterEnabledListenable,
-                                onToggle: widget.onToggleAdFilter!,
-                              ),
-                            ],
                             if (widget.canDanmaku && widget.onOpenDanmaku != null) ...[
                               const SizedBox(height: 10),
                               Material(
@@ -383,37 +364,6 @@ class _PlayerSettingsSheetState extends State<PlayerSettingsSheet> {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _AdFilterRow extends StatelessWidget {
-  final ValueListenable<bool>? enabledListenable;
-  final VoidCallback onToggle;
-
-  const _AdFilterRow({required this.enabledListenable, required this.onToggle});
-
-  @override
-  Widget build(BuildContext context) {
-    final listenable = enabledListenable;
-    if (listenable == null) {
-      return _SwitchSettingRow(
-        icon: Icons.shield_outlined,
-        title: '广告过滤',
-        value: false,
-        onChanged: (_) => onToggle(),
-      );
-    }
-    return ValueListenableBuilder<bool>(
-      valueListenable: listenable,
-      builder: (_, enabled, _) => _SwitchSettingRow(
-        icon: Icons.shield_outlined,
-        title: '广告过滤',
-        value: enabled,
-        onChanged: (next) {
-          if (next != enabled) onToggle();
-        },
       ),
     );
   }

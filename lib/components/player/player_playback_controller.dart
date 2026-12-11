@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
@@ -11,19 +13,28 @@ import 'player_view_fallback.dart';
 import '../../services/hls_clean_url.dart';
 import '../../utils/app_settings_manager.dart';
 
-typedef AdFilterSummaryFetcher = Future<AdFilterRemovedInfo?> Function(String cleanUrl);
+typedef CloudHlsPlanner = CloudHlsPlay Function(
+  String rawUrl, {
+  required bool enabled,
+  required bool allowAdFilter,
+});
+
+typedef CloudHlsSummaryReader = Future<String?> Function(String cleanUrl);
 
 /// 播放器会话与播放状态控制器，管理生命周期、缓冲检测与控制指令
 class PlayerPlaybackController extends ChangeNotifier
     with PlayerDeviceControlMixin, PlayerHudTipMixin {
   final VideoControllerFactory _controllerFactory;
-  final AdFilterSummaryFetcher _adFilterSummaryFetcher;
+  final CloudHlsPlanner _cloudPlanner;
+  final CloudHlsSummaryReader _summaryReader;
 
   PlayerPlaybackController({
     @visibleForTesting VideoControllerFactory? controllerFactory,
-    @visibleForTesting AdFilterSummaryFetcher? adFilterSummaryFetcher,
+    @visibleForTesting CloudHlsPlanner? cloudPlanner,
+    @visibleForTesting CloudHlsSummaryReader? summaryReader,
   })  : _controllerFactory = controllerFactory ?? PlayerViewFallback.defaultFactory,
-        _adFilterSummaryFetcher = adFilterSummaryFetcher ?? fetchAdFilterSummary;
+        _cloudPlanner = cloudPlanner ?? planCloudHlsPlay,
+        _summaryReader = summaryReader ?? readCloudAdFilterSummary;
 
   VideoPlayerController? _controller;
   VideoPlayerController? get controller => _controller;
@@ -258,14 +269,18 @@ class PlayerPlaybackController extends ChangeNotifier
     }, isOpening: true);
 
     try {
-      final playUrl = resolveHlsCleanUrl(
+      final planned = _cloudPlanner(
         url,
         enabled: AppSettingsManager.instance.adFilterEnabled,
         allowAdFilter: allowThisOpen,
       );
-      _openedViaAdFilter = playUrl != url;
+      if (sessionId != _initSessionId) return;
+      _openedViaAdFilter = planned.viaCloud;
+      if (planned.viaCloud) {
+        unawaited(_emitCleanSummary(sessionId, planned.playUrl));
+      }
       final opened = await PlayerViewFallback.openController(
-        uri: Uri.parse(playUrl),
+        uri: Uri.parse(planned.playUrl),
         factory: _controllerFactory,
         isStale: () => sessionId != _initSessionId,
       );
@@ -306,9 +321,6 @@ class PlayerPlaybackController extends ChangeNotifier
         armHideHud();
         notifyListeners();
         onStateChanged?.call();
-        if (_openedViaAdFilter && !_adFilterFallbackTried) {
-          _notifyAdFilterSummary(sessionId, playUrl);
-        }
       }
     } catch (e) {
       watcher.clearOpenWatch();
@@ -318,12 +330,12 @@ class PlayerPlaybackController extends ChangeNotifier
     }
   }
 
-  Future<void> _notifyAdFilterSummary(int sessionId, String cleanUrl) async {
-    final info = await _adFilterSummaryFetcher(cleanUrl);
-    if (info == null || sessionId != _initSessionId || !_openedViaAdFilter || _adFilterFallbackTried) {
+  Future<void> _emitCleanSummary(int sessionId, String cleanUrl) async {
+    final summary = await _summaryReader(cleanUrl);
+    if (summary == null || summary.isEmpty || sessionId != _initSessionId || _adFilterFallbackTried) {
       return;
     }
-    onAdFiltered?.call(formatAdFilterSummaryText(info));
+    onAdFiltered?.call(summary);
   }
 
   bool _tryAdFilterFallback(int sessionId) {
@@ -332,8 +344,11 @@ class PlayerPlaybackController extends ChangeNotifier
     }
     _adFilterFallbackTried = true;
     final shouldPlay = _playRequested || _isPlaying;
+    final resumeSec = _currentPosition.inSeconds > 0
+        ? _currentPosition.inSeconds.toDouble()
+        : _lastInitialTime;
     onAdFilterFallback?.call();
-    initPlayer(_lastVideoUrl, autoPlay: shouldPlay, useAdFilter: false);
+    initPlayer(_lastVideoUrl, initialTime: resumeSec, autoPlay: shouldPlay, useAdFilter: false);
     return true;
   }
 
