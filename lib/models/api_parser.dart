@@ -415,6 +415,10 @@ class ApiParser {
     }
 
     final appVer = str(notice, 'appVersion').isNotEmpty ? str(notice, 'appVersion') : str(notice, 'version');
+    final telemetryRaw = mapVal(map, 'telemetry');
+    final telemetry = telemetryRaw.isNotEmpty
+        ? TelemetryConfig.fromJson(telemetryRaw)
+        : const TelemetryConfig();
 
     return BasicConfig(
       siteName: str(map, 'siteName', 'EcoHub'),
@@ -436,6 +440,7 @@ class ApiParser {
       noticeShowInApp: notice.containsKey('showInApp') ? boolVal(notice, 'showInApp', true) : true,
       noticeAppVersion: appVer,
       noticeVersion: appVer,
+      telemetry: telemetry,
     );
   }
 

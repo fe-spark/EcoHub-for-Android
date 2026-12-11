@@ -22,6 +22,8 @@ import 'utils/server_config_manager.dart';
 import 'utils/history_manager.dart';
 import 'utils/site_heartbeat.dart';
 import 'utils/app_settings_manager.dart';
+import 'utils/telemetry_reporter.dart';
+import 'api/film_api.dart';
 
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -53,7 +55,10 @@ void main() async {
   await Future.wait([
     ServerConfigManager.instance.init(),
     AppSettingsManager.instance.init(),
+    TelemetryReporter.instance.init(),
   ]);
+  TelemetryReporter.instance.installGlobalHooks();
+  FilmApi.onConfigChange((config) => TelemetryReporter.instance.syncConfig(config.telemetry));
   await HistoryManager.migrateLegacy();
 
   runApp(const EcoHubApp());
