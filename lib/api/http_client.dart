@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
+import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../utils/server_config_manager.dart';
@@ -231,6 +232,7 @@ class HttpClient {
         ? deviceModel.trim()
         : '${Platform.operatingSystem} ${Platform.operatingSystemVersion}'
               .trim();
+    final screen = _trackScreen();
     final provideKey = manager.provideKey;
 
     try {
@@ -257,10 +259,25 @@ class HttpClient {
               'app_version': version,
               'device_model': resolvedModel,
               'device_id': deviceId,
+              if (screen.isNotEmpty) 'screen': screen,
             }),
           )
           .timeout(const Duration(seconds: 5));
     } catch (_) {}
+  }
+
+  String _trackScreen() {
+    final view = PlatformDispatcher.instance.views.firstOrNull;
+    if (view == null || view.devicePixelRatio <= 0) {
+      return '';
+    }
+    final size = view.physicalSize / view.devicePixelRatio;
+    final w = size.width.round();
+    final h = size.height.round();
+    if (w <= 0 || h <= 0) {
+      return '';
+    }
+    return '${w}x$h';
   }
 
   @visibleForTesting
