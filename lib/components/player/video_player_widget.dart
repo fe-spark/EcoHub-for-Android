@@ -15,7 +15,6 @@ import '../cast/player_cast_controller.dart';
 import '../cast/player_cast_hud.dart';
 import '../../types/dlna_types.dart';
 import '../../utils/app_settings_manager.dart';
-import '../../services/m3u8_ad_filter.dart';
 import '../../services/server_compat.dart';
 
 /// 跨平台视频播放器，全量对齐 OHOS `VideoPlayer.ets`
@@ -104,7 +103,6 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
   String _ambiguousPromptKey = '';
   int _lastCastPersistMs = 0;
   bool _lastCasting = false;
-  bool _pendingAdFilterReload = false;
   OverlayEntry? _toastOverlay;
   Timer? _toastTimer;
 
@@ -142,7 +140,6 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     super.initState();
     _danmakuEnabled = AppSettingsManager.instance.danmakuEnabled;
     AppSettingsManager.instance.danmakuEnabledNotifier.addListener(_onDanmakuSettingChanged);
-    AppSettingsManager.instance.adFilterEnabledNotifier.addListener(_onAdFilterSettingChanged);
     _playback.setAllowAdFilter(widget.allowAdFilter);
     _playback.onAdFilterFallback = () {
       if (!mounted) return;
@@ -201,7 +198,6 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
       _ambiguousPromptKey = '';
     }
     if (oldWidget.videoUrl != widget.videoUrl || oldWidget.reloadToken != widget.reloadToken) {
-      _pendingAdFilterReload = false;
       if (_castCtrl.isCasting) {
         final consumed = _castCtrl.handleSourceChange();
         if (!consumed) {
@@ -210,9 +206,6 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
       } else {
         _playback.initPlayer(widget.videoUrl);
       }
-    }
-    if (!oldWidget.pageActive && widget.pageActive && _pendingAdFilterReload) {
-      _reloadForAdFilter();
     }
     if (oldWidget.hasPrev != widget.hasPrev || oldWidget.hasNext != widget.hasNext) {
       _syncAutoPip();
@@ -239,32 +232,10 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     }
   }
 
-  void _onAdFilterSettingChanged() {
-    if (!mounted || !widget.allowAdFilter || _castCtrl.isCasting) return;
-    if (!isVodHttpM3u8Url(widget.videoUrl)) return;
-    if (!widget.pageActive) {
-      _pendingAdFilterReload = true;
-      return;
-    }
-    final enabled = AppSettingsManager.instance.adFilterEnabled;
-    showToast(enabled ? '已开启广告过滤' : '已关闭广告过滤');
-    _reloadForAdFilter();
-  }
-
-  void _reloadForAdFilter() {
-    _pendingAdFilterReload = false;
-    if (!mounted || widget.videoUrl.trim().isEmpty || _castCtrl.isCasting) return;
-    _playback.initPlayer(
-      widget.videoUrl,
-      autoPlay: _playback.isPlaying || _playback.playRequested,
-    );
-  }
-
   @override
   void dispose() {
     _clearToastOverlay();
     AppSettingsManager.instance.danmakuEnabledNotifier.removeListener(_onDanmakuSettingChanged);
-    AppSettingsManager.instance.adFilterEnabledNotifier.removeListener(_onAdFilterSettingChanged);
     _danmakuState.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _pipCoord.dispose();
@@ -659,12 +630,6 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                     if (_castCtrl.isCasting) {
                       _castCtrl.pushCastVolume(_playback.muted ? 0.0 : _playback.volume);
                     }
-                  },
-                  showAdFilter: widget.allowAdFilter,
-                  adFilterEnabledListenable: AppSettingsManager.instance.adFilterEnabledNotifier,
-                  onToggleAdFilter: () {
-                    final next = !AppSettingsManager.instance.adFilterEnabled;
-                    AppSettingsManager.instance.setAdFilterEnabled(next);
                   },
                 ),
                 onRetry: () {

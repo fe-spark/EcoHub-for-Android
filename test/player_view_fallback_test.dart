@@ -1,6 +1,6 @@
 import 'package:ecohub_android/components/player/player_playback_controller.dart';
 import 'package:ecohub_android/components/player/player_view_fallback.dart';
-import 'package:ecohub_android/services/local_hls_ad_filter.dart';
+import 'package:ecohub_android/services/hls_clean_url.dart';
 import 'package:ecohub_android/utils/app_settings_manager.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -280,7 +280,7 @@ void main() {
       }
     });
 
-    test('triggers onAdFiltered when local client filter strips ads', () async {
+    test('plays cloud clean url and falls back to the original stream', () async {
       SharedPreferences.setMockInitialValues({});
       await AppSettingsManager.instance.init();
       await AppSettingsManager.instance.setAdFilterEnabled(true);
@@ -292,13 +292,11 @@ void main() {
           openedUris.add(uri);
           return _FakeVideoPlayerController(uri, viewType: viewType);
         },
-        localHlsFilter: (rawUrl, {required enabled, required allowAdFilter}) async => LocalHlsFilterResult(
-          playUrl: 'http://127.0.0.1:18080/clean.m3u8?id=1',
-          usedLocalServer: true,
-          checked: true,
-          removedCount: 2,
-          removedDuration: 9.6,
-        ),
+        cloudPlanner: (rawUrl, {required enabled, required allowAdFilter}) {
+          if (!enabled || !allowAdFilter) return CloudHlsPlay(playUrl: rawUrl);
+          return const CloudHlsPlay(playUrl: 'http://127.0.0.1:18080/clean.m3u8?id=1', viaCloud: true);
+        },
+        summaryReader: (_) async => '已跳过 2 段插播广告 · 约 10 秒',
       );
       addTearDown(() async {
         ctrl.dispose();
@@ -315,21 +313,21 @@ void main() {
       messages.clear();
       final zeroCtrl = PlayerPlaybackController(
         controllerFactory: (uri, {required VideoViewType viewType}) {
-          expect(messages, ['广告过滤已开启 · 跳过 0 段广告']);
           return _FakeVideoPlayerController(uri, viewType: viewType);
         },
-        localHlsFilter: (rawUrl, {required enabled, required allowAdFilter}) async => LocalHlsFilterResult(
-          playUrl: rawUrl,
-          checked: true,
-        ),
+        cloudPlanner: (rawUrl, {required enabled, required allowAdFilter}) {
+          if (!enabled || !allowAdFilter) return CloudHlsPlay(playUrl: rawUrl);
+          return CloudHlsPlay(playUrl: rawUrl, viaCloud: true);
+        },
+        summaryReader: (_) async => '广告过滤已开启 · 跳过 0 段广告',
       );
       addTearDown(zeroCtrl.dispose);
       zeroCtrl.onAdFiltered = messages.add;
 
       await zeroCtrl.initPlayer('https://cdn.example.com/vod/clean.m3u8');
+      await Future<void>.delayed(Duration.zero);
       expect(messages, ['广告过滤已开启 · 跳过 0 段广告']);
 
-      // 回退原流时保留 initialTime，不丢失续播进度
       final fallbackCtrl = PlayerPlaybackController(
         controllerFactory: (uri, {required VideoViewType viewType}) {
           if (uri.host == '127.0.0.1') {
@@ -337,16 +335,11 @@ void main() {
           }
           return _FakeVideoPlayerController(uri, viewType: viewType);
         },
-        localHlsFilter: (rawUrl, {required enabled, required allowAdFilter}) async {
-          if (!allowAdFilter) return LocalHlsFilterResult(playUrl: rawUrl);
-          return LocalHlsFilterResult(
-            playUrl: 'http://127.0.0.1:18080/clean.m3u8?id=2',
-            usedLocalServer: true,
-            checked: true,
-            removedCount: 1,
-            removedDuration: 5,
-          );
+        cloudPlanner: (rawUrl, {required enabled, required allowAdFilter}) {
+          if (!enabled || !allowAdFilter) return CloudHlsPlay(playUrl: rawUrl);
+          return const CloudHlsPlay(playUrl: 'http://127.0.0.1:18080/clean.m3u8?id=2', viaCloud: true);
         },
+        summaryReader: (_) async => null,
       );
       addTearDown(fallbackCtrl.dispose);
 

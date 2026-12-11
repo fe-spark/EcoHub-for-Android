@@ -166,9 +166,6 @@ void main() {
                     currentSpeed: 1.0,
                     scaleMode: PlayerScaleMode.fit,
                     muted: false,
-                    showAdFilter: true,
-                    adFilterEnabledListenable: ValueNotifier(true),
-                    onToggleAdFilter: () {},
                     canDanmaku: true,
                     onOpenDanmaku: () {},
                     onSelectSpeed: (_) {},
@@ -191,7 +188,7 @@ void main() {
       expect(find.text('1.0x 标准'), findsOneWidget);
       expect(find.text('适应'), findsOneWidget);
       expect(find.text('静音'), findsOneWidget);
-      expect(find.text('广告过滤'), findsOneWidget);
+      expect(find.text('广告过滤'), findsNothing);
       expect(find.text('弹幕与选片'), findsOneWidget);
     });
 
