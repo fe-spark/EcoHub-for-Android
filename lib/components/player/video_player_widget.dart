@@ -15,7 +15,7 @@ import '../cast/player_cast_controller.dart';
 import '../cast/player_cast_hud.dart';
 import '../../types/dlna_types.dart';
 import '../../utils/app_settings_manager.dart';
-import '../../services/hls_clean_url.dart';
+import '../../services/m3u8_ad_filter.dart';
 import '../../services/server_compat.dart';
 
 /// 跨平台视频播放器，全量对齐 OHOS `VideoPlayer.ets`
@@ -241,13 +241,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
 
   void _onAdFilterSettingChanged() {
     if (!mounted || !widget.allowAdFilter || _castCtrl.isCasting) return;
-    final cleanable = resolveHlsCleanUrl(
-          widget.videoUrl,
-          enabled: true,
-          allowAdFilter: true,
-        ) !=
-        widget.videoUrl.trim();
-    if (!cleanable) return;
+    if (!isVodHttpM3u8Url(widget.videoUrl)) return;
     if (!widget.pageActive) {
       _pendingAdFilterReload = true;
       return;

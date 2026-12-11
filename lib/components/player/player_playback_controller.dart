@@ -8,22 +8,27 @@ import 'player_stall_watcher.dart';
 import 'player_device_control_mixin.dart';
 import 'player_hud_tip_mixin.dart';
 import 'player_view_fallback.dart';
-import '../../services/hls_clean_url.dart';
+import '../../services/local_hls_ad_filter.dart';
+import '../../services/m3u8_ad_filter.dart';
 import '../../utils/app_settings_manager.dart';
 
-typedef AdFilterSummaryFetcher = Future<AdFilterRemovedInfo?> Function(String cleanUrl);
+typedef LocalHlsFilterRunner = Future<LocalHlsFilterResult> Function(
+  String rawUrl, {
+  required bool enabled,
+  required bool allowAdFilter,
+});
 
 /// 播放器会话与播放状态控制器，管理生命周期、缓冲检测与控制指令
 class PlayerPlaybackController extends ChangeNotifier
     with PlayerDeviceControlMixin, PlayerHudTipMixin {
   final VideoControllerFactory _controllerFactory;
-  final AdFilterSummaryFetcher _adFilterSummaryFetcher;
+  final LocalHlsFilterRunner _localHlsFilter;
 
   PlayerPlaybackController({
     @visibleForTesting VideoControllerFactory? controllerFactory,
-    @visibleForTesting AdFilterSummaryFetcher? adFilterSummaryFetcher,
+    @visibleForTesting LocalHlsFilterRunner? localHlsFilter,
   })  : _controllerFactory = controllerFactory ?? PlayerViewFallback.defaultFactory,
-        _adFilterSummaryFetcher = adFilterSummaryFetcher ?? fetchAdFilterSummary;
+        _localHlsFilter = localHlsFilter ?? prepareLocalFilteredHlsUrl;
 
   VideoPlayerController? _controller;
   VideoPlayerController? get controller => _controller;
@@ -258,12 +263,21 @@ class PlayerPlaybackController extends ChangeNotifier
     }, isOpening: true);
 
     try {
-      final playUrl = resolveHlsCleanUrl(
+      final filtered = await _localHlsFilter(
         url,
         enabled: AppSettingsManager.instance.adFilterEnabled,
         allowAdFilter: allowThisOpen,
       );
-      _openedViaAdFilter = playUrl != url;
+      if (sessionId != _initSessionId) return;
+      final playUrl = filtered.playUrl;
+      _openedViaAdFilter = filtered.usedLocalServer;
+      if (!_adFilterFallbackTried) {
+        if (filtered.checked) {
+          onAdFiltered?.call(formatAdFilterSummary(filtered.removedCount, filtered.removedDuration));
+        } else if (filtered.fetchFailed) {
+          onAdFilterFallback?.call();
+        }
+      }
       final opened = await PlayerViewFallback.openController(
         uri: Uri.parse(playUrl),
         factory: _controllerFactory,
@@ -306,9 +320,6 @@ class PlayerPlaybackController extends ChangeNotifier
         armHideHud();
         notifyListeners();
         onStateChanged?.call();
-        if (_openedViaAdFilter && !_adFilterFallbackTried) {
-          _notifyAdFilterSummary(sessionId, playUrl);
-        }
       }
     } catch (e) {
       watcher.clearOpenWatch();
@@ -318,22 +329,17 @@ class PlayerPlaybackController extends ChangeNotifier
     }
   }
 
-  Future<void> _notifyAdFilterSummary(int sessionId, String cleanUrl) async {
-    final info = await _adFilterSummaryFetcher(cleanUrl);
-    if (info == null || sessionId != _initSessionId || !_openedViaAdFilter || _adFilterFallbackTried) {
-      return;
-    }
-    onAdFiltered?.call(formatAdFilterSummaryText(info));
-  }
-
   bool _tryAdFilterFallback(int sessionId) {
     if (sessionId != _initSessionId || !_openedViaAdFilter || _adFilterFallbackTried) {
       return false;
     }
     _adFilterFallbackTried = true;
     final shouldPlay = _playRequested || _isPlaying;
+    final resumeSec = _currentPosition.inSeconds > 0
+        ? _currentPosition.inSeconds.toDouble()
+        : _lastInitialTime;
     onAdFilterFallback?.call();
-    initPlayer(_lastVideoUrl, autoPlay: shouldPlay, useAdFilter: false);
+    initPlayer(_lastVideoUrl, initialTime: resumeSec, autoPlay: shouldPlay, useAdFilter: false);
     return true;
   }
 
