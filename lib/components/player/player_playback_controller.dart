@@ -78,6 +78,8 @@ class PlayerPlaybackController extends ChangeNotifier
   String _lastVideoUrl = '';
   double _lastInitialTime = 0;
   bool _allowAdFilter = true;
+  bool _isLive = false;
+  bool _emittedPlayStart = false;
   bool _openedViaAdFilter = false;
   bool _adFilterFallbackTried = false;
   VideoViewType _activeViewType = VideoViewType.textureView;
@@ -85,6 +87,8 @@ class PlayerPlaybackController extends ChangeNotifier
   VideoViewType get activeViewType => _activeViewType;
 
   VoidCallback? onEnded;
+  VoidCallback? onPlayStart;
+  void Function(String error)? onPlaybackError;
   void Function(double current, double duration)? onProgress;
   VoidCallback? onStateChanged;
   VoidCallback? onAdFilterFallback;
@@ -92,6 +96,10 @@ class PlayerPlaybackController extends ChangeNotifier
 
   void setAllowAdFilter(bool allow) {
     _allowAdFilter = allow;
+  }
+
+  void setIsLive(bool live) {
+    _isLive = live;
   }
 
   bool get isReady => _controller != null && _controller!.value.isInitialized && !_isOpening;
@@ -182,6 +190,7 @@ class PlayerPlaybackController extends ChangeNotifier
     _errorText = '视频打开超时(${PlayerStallWatcher.openTimeoutMs ~/ 1000}s)';
     notifyListeners();
     onStateChanged?.call();
+    onPlaybackError?.call(_errorText);
   }
 
   void _handleInitFailure(int sessionId, Object e) {
@@ -193,6 +202,7 @@ class PlayerPlaybackController extends ChangeNotifier
     _errorText = '视频加载失败: $e';
     notifyListeners();
     onStateChanged?.call();
+    onPlaybackError?.call(_errorText);
   }
 
   @visibleForTesting
@@ -235,7 +245,8 @@ class PlayerPlaybackController extends ChangeNotifier
     final url = videoUrl.trim();
     _lastVideoUrl = url;
     _lastInitialTime = initialTime;
-    final allowThisOpen = useAdFilter ?? _allowAdFilter;
+    _emittedPlayStart = false;
+    final allowThisOpen = !_isLive && (useAdFilter ?? _allowAdFilter);
     if (allowThisOpen) {
       _adFilterFallbackTried = false;
     }
@@ -287,18 +298,34 @@ class PlayerPlaybackController extends ChangeNotifier
       if (opened == null || sessionId != _initSessionId) return;
 
       final newController = opened.controller;
+      if (sessionId != _initSessionId) {
+        try {
+          await newController.dispose();
+        } catch (_) {}
+        return;
+      }
       _activeViewType = opened.viewType;
       watcher.clearOpenWatch();
       newController.addListener(_onControllerUpdate);
       _controller = newController;
 
-      if (initialTime > 0 && !_hasSeekedInitial) {
+      if (initialTime > 0 && !_isLive && !_hasSeekedInitial) {
         _hasSeekedInitial = true;
         await newController.seekTo(Duration(seconds: initialTime.toInt()));
       }
 
-      await newController.setPlaybackSpeed(_currentSpeed);
+      if (!_isLive) {
+        await newController.setPlaybackSpeed(_currentSpeed);
+      }
       await newController.setVolume(muted ? 0.0 : 1.0);
+      if (sessionId != _initSessionId) {
+        newController.removeListener(_onControllerUpdate);
+        if (identical(_controller, newController)) _controller = null;
+        try {
+          await newController.dispose();
+        } catch (_) {}
+        return;
+      }
       if (autoPlay) {
         await newController.play();
         safeSetWakelock(true);
@@ -317,6 +344,10 @@ class PlayerPlaybackController extends ChangeNotifier
         _lastProgressPos = newController.value.position;
         if (autoPlay && !_isBuffering) {
           watcher.armStallWatch(() => _onProgressStalled(newController), active: true);
+        }
+        if (autoPlay && !_emittedPlayStart) {
+          _emittedPlayStart = true;
+          onPlayStart?.call();
         }
         armHideHud();
         notifyListeners();
@@ -376,6 +407,7 @@ class PlayerPlaybackController extends ChangeNotifier
     _errorText = '视频加载失败: $desc';
     notifyListeners();
     onStateChanged?.call();
+    onPlaybackError?.call(_errorText);
   }
 
   void _onControllerUpdate() {
@@ -390,9 +422,15 @@ class PlayerPlaybackController extends ChangeNotifier
     final buffering = value.isBuffering;
     final pos = value.position;
     final dur = value.duration;
-    final completed = dur.inSeconds > 0 && pos >= dur && !buffering;
+    final completed = !_isLive && dur.inSeconds > 0 && pos >= dur && !buffering;
 
-    if ((playing || pos > Duration.zero) && _isOpening) _isOpening = false;
+    if ((playing || pos > Duration.zero) && _isOpening) {
+      _isOpening = false;
+    }
+    if (playing && !_emittedPlayStart) {
+      _emittedPlayStart = true;
+      onPlayStart?.call();
+    }
     if (isDragging || _isSeeking) {
       watcher.clearStallWatch();
       _isStalled = false;
@@ -425,7 +463,7 @@ class PlayerPlaybackController extends ChangeNotifier
       watcher.clearSeekWatch();
 
       final now = DateTime.now().millisecondsSinceEpoch;
-      if (onProgress != null && dur.inSeconds > 0 && dragPreviewPosition == null) {
+      if (!_isLive && onProgress != null && dur.inSeconds > 0 && dragPreviewPosition == null) {
         if (completed || now - _lastPersistMs >= PlayerStallWatcher.progressPersistMs) {
           _lastPersistMs = now;
           onProgress!(pos.inSeconds.toDouble(), dur.inSeconds.toDouble());
@@ -438,6 +476,25 @@ class PlayerPlaybackController extends ChangeNotifier
   }
 
   void togglePlay() {
+    if (_isLive) {
+      final c = _controller;
+      if (c == null || !c.value.isInitialized || (!_isPlaying && !c.value.isPlaying)) {
+        if (_lastVideoUrl.isNotEmpty) {
+          initPlayer(_lastVideoUrl, initialTime: 0, autoPlay: true);
+        }
+        return;
+      }
+      _playRequested = false;
+      c.pause();
+      _safeSetWakelock(false);
+      _isPlaying = false;
+      _isBuffering = false;
+      _clearStallWatch();
+      setShowHudInternal(true);
+      watcher.clearHide();
+      notifyListeners();
+      return;
+    }
     final c = _controller;
     if (c == null || !c.value.isInitialized) return;
     if (_isCompleted) {
@@ -499,6 +556,23 @@ class PlayerPlaybackController extends ChangeNotifier
     _isBuffering = false;
     _clearStallWatch();
     watcher.clearHide();
+    notifyListeners();
+  }
+
+  void stopForInactive() {
+    _initSessionId++;
+    watcher.clearOpenWatch();
+    watcher.clearSeekWatch();
+    _clearStallWatch();
+    watcher.clearHide();
+    _safeSetWakelock(false);
+    _isPlaying = false;
+    _playRequested = false;
+    _isBuffering = false;
+    _isOpening = false;
+    _isCompleted = false;
+    _errorText = '';
+    _detachAndDisposeController();
     notifyListeners();
   }
 
@@ -567,6 +641,7 @@ class PlayerPlaybackController extends ChangeNotifier
   }
 
   Future<void> seekTo(Duration target) async {
+    if (_isLive) return;
     final c = _controller;
     if (c == null || !c.value.isInitialized) return;
     final wasPlaying = _isPlaying || _playRequested;

@@ -11,6 +11,7 @@ class PlayerSettingsSheet extends StatefulWidget {
   final double currentSpeed;
   final PlayerScaleMode scaleMode;
   final bool muted;
+  final bool isLive;
   final bool canDanmaku;
   final bool danmakuEnabled;
   final DanmakuStatus? danmakuStatus;
@@ -26,6 +27,7 @@ class PlayerSettingsSheet extends StatefulWidget {
     required this.currentSpeed,
     required this.scaleMode,
     required this.muted,
+    this.isLive = false,
     this.canDanmaku = false,
     this.danmakuEnabled = true,
     this.danmakuStatus,
@@ -42,6 +44,7 @@ class PlayerSettingsSheet extends StatefulWidget {
     required double currentSpeed,
     required PlayerScaleMode scaleMode,
     required bool muted,
+    bool isLive = false,
     bool canDanmaku = false,
     bool danmakuEnabled = true,
     DanmakuStatus? danmakuStatus,
@@ -61,6 +64,7 @@ class PlayerSettingsSheet extends StatefulWidget {
         currentSpeed: currentSpeed,
         scaleMode: scaleMode,
         muted: muted,
+        isLive: isLive,
         canDanmaku: canDanmaku,
         danmakuEnabled: danmakuEnabled,
         danmakuStatus: danmakuStatus,
@@ -201,12 +205,13 @@ class _PlayerSettingsSheetState extends State<PlayerSettingsSheet> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 18),
-                        child: Text('播放速度', style: TextStyle(fontSize: 12, color: Color(0x8CFFFFFF))),
-                      ),
-                      const SizedBox(height: 8),
-                      SingleChildScrollView(
+                      if (!widget.isLive) ...[
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 18),
+                          child: Text('播放速度', style: TextStyle(fontSize: 12, color: Color(0x8CFFFFFF))),
+                        ),
+                        const SizedBox(height: 8),
+                        SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         physics: const BouncingScrollPhysics(),
                         padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -251,6 +256,7 @@ class _PlayerSettingsSheetState extends State<PlayerSettingsSheet> {
                         ),
                       ),
                       const SizedBox(height: 16),
+                      ],
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 18),
                         child: Column(

@@ -39,6 +39,7 @@ class PlayerBackBtn extends StatelessWidget {
 /// 播放器顶部控制栏（全屏模式），对齐 OHOS `PlayerSkin.topBar`
 class PlayerTopBar extends StatelessWidget {
   final bool isFull;
+  final bool isLive;
   final bool showHud;
   final String errorText;
   final String title;
@@ -56,6 +57,7 @@ class PlayerTopBar extends StatelessWidget {
   const PlayerTopBar({
     super.key,
     required this.isFull,
+    this.isLive = false,
     required this.showHud,
     required this.errorText,
     required this.title,
@@ -113,7 +115,7 @@ class PlayerTopBar extends StatelessWidget {
                 minimumSize: const Size(0, 36),
               ),
               icon: const Icon(Icons.skip_previous_rounded, size: 16),
-              label: const Text('上集', style: TextStyle(fontSize: 13)),
+              label: Text(isLive ? '上一台' : '上集', style: const TextStyle(fontSize: 13)),
               onPressed: hasPrev ? onPrev : null,
             ),
             TextButton.icon(
@@ -123,7 +125,7 @@ class PlayerTopBar extends StatelessWidget {
                 minimumSize: const Size(0, 36),
               ),
               icon: const Icon(Icons.skip_next_rounded, size: 16),
-              label: const Text('下集', style: TextStyle(fontSize: 13)),
+              label: Text(isLive ? '下一台' : '下集', style: const TextStyle(fontSize: 13)),
               onPressed: hasNext ? onNext : null,
             ),
           ],
@@ -149,6 +151,7 @@ class PlayerBottomBar extends StatefulWidget {
   final String errorText;
   final bool cinemaHud;
   final bool isFull;
+  final bool isLive;
   final bool isPlaying;
   final bool muted;
   final Duration currentPosition;
@@ -171,6 +174,7 @@ class PlayerBottomBar extends StatefulWidget {
   final VoidCallback onToggleFull;
   final VoidCallback onToggleMute;
   final VoidCallback onSpeed;
+  final VoidCallback? onReconnect;
   final ValueChanged<Duration>? onSeekStart;
   final ValueChanged<Duration>? onSeekProgress;
   final ValueChanged<Duration>? onSeekEnd;
@@ -184,6 +188,7 @@ class PlayerBottomBar extends StatefulWidget {
     required this.errorText,
     required this.cinemaHud,
     required this.isFull,
+    this.isLive = false,
     required this.isPlaying,
     required this.muted,
     required this.currentPosition,
@@ -204,6 +209,7 @@ class PlayerBottomBar extends StatefulWidget {
     required this.onToggleFull,
     required this.onToggleMute,
     required this.onSpeed,
+    this.onReconnect,
     this.onSeekStart,
     this.onSeekProgress,
     this.onSeekEnd,
@@ -312,8 +318,10 @@ class _PlayerBottomBarState extends State<PlayerBottomBar> {
           return Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _buildSlider(context),
-              const SizedBox(height: 2),
+              if (!widget.isLive) ...[
+                _buildSlider(context),
+                const SizedBox(height: 2),
+              ],
               Row(
                 children: [
                   Row(
@@ -330,15 +338,60 @@ class _PlayerBottomBarState extends State<PlayerBottomBar> {
                         visualDensity: VisualDensity.compact,
                         onPressed: widget.onTogglePlay,
                       ),
-                      const SizedBox(width: 4),
-                      Text(
-                        timeStr,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
+                      if (widget.isLive) ...[
+                        if (widget.onReconnect != null)
+                          IconButton(
+                            icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 19),
+                            tooltip: '刷新直播流',
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: widget.onReconnect,
+                          ),
+                        const SizedBox(width: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xCCFF4D4F),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 5,
+                                height: 5,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(width: 4),
+                              Text(
+                                'LIVE',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 0.4,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
+                      ] else ...[
+                        const SizedBox(width: 4),
+                        Text(
+                          timeStr,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                   if (showStatusText)

@@ -13,7 +13,11 @@ import '../components/loading_view.dart';
 import 'recommend_tab.dart';
 import 'charts_tab.dart';
 import 'library_tab.dart';
+import 'live_tab.dart';
 import 'profile_tab.dart';
+
+/// 主框架一级 Tab 标识
+enum MainTabId { recommend, charts, library, live, profile }
 
 /// 主框架脚手架页面
 class MainScaffoldPage extends StatefulWidget {
@@ -35,7 +39,7 @@ class _MainScaffoldPageState extends State<MainScaffoldPage> with WidgetsBinding
     _dismissedNoticeKey = '';
   }
 
-  int _currentTabIndex = 0;
+  MainTabId _currentTab = MainTabId.recommend;
   String _siteName = 'EcoHub';
   bool _siteOpen = true;
   String _siteHint = '';
@@ -46,7 +50,7 @@ class _MainScaffoldPageState extends State<MainScaffoldPage> with WidgetsBinding
   String _currentNoticeKey = '';
   bool _hasAppUpdate = false;
   bool _showUpdateDialog = false;
-  final List<bool> _tabReady = [true, false, false, false];
+  final Set<MainTabId> _mountedTabs = {MainTabId.recommend};
   int _libraryTargetPid = 0;
   String _libraryTargetCategory = '';
   int _libraryTargetToken = 0;
@@ -194,10 +198,10 @@ class _MainScaffoldPageState extends State<MainScaffoldPage> with WidgetsBinding
     }
   }
 
-  void _selectTab(int index) {
+  void _selectTab(MainTabId tab) {
     setState(() {
-      _currentTabIndex = index;
-      _tabReady[index] = true;
+      _currentTab = tab;
+      _mountedTabs.add(tab);
     });
   }
 
@@ -206,8 +210,8 @@ class _MainScaffoldPageState extends State<MainScaffoldPage> with WidgetsBinding
       _libraryTargetPid = pid > 0 ? pid : 0;
       _libraryTargetCategory = pid > 0 ? category : '';
       _libraryTargetToken++;
-      _currentTabIndex = 2;
-      _tabReady[2] = true;
+      _currentTab = MainTabId.library;
+      _mountedTabs.add(MainTabId.library);
     });
   }
 
@@ -216,6 +220,8 @@ class _MainScaffoldPageState extends State<MainScaffoldPage> with WidgetsBinding
     final showNoticeOverlay = _showNotice && _ready && _siteOpen;
     final showUpdateOverlay = _showUpdateDialog && AppVersionUtil.getCachedUpdateInfo() != null;
     final hasModalOverlay = showNoticeOverlay || showUpdateOverlay;
+    final tabOrder = MainTabId.values;
+    final currentIndex = tabOrder.indexOf(_currentTab);
 
     final scaffold = Scaffold(
       backgroundColor: AppTheme.bg,
@@ -224,25 +230,25 @@ class _MainScaffoldPageState extends State<MainScaffoldPage> with WidgetsBinding
           : !_siteOpen
               ? _buildMaintenanceView()
               : IndexedStack(
-                  index: _currentTabIndex,
+                  index: currentIndex,
                   children: [
-                    if (_tabReady[0])
+                    if (_mountedTabs.contains(MainTabId.recommend))
                       RecommendTab(
                         siteName: _siteName,
                         onOpenSearch: () => Navigator.pushNamed(context, '/search'),
                         onOpenLibrary: (pid, category) => _openLibrary(pid, category),
-                        onOpenCharts: () => _selectTab(1),
+                        onOpenCharts: () => _selectTab(MainTabId.charts),
                       )
                     else
                       const SizedBox.shrink(),
-                    if (_tabReady[1])
+                    if (_mountedTabs.contains(MainTabId.charts))
                       ChartsTab(
                         onOpenSearch: () => Navigator.pushNamed(context, '/search'),
                         onOpenLibrary: (pid) => _openLibrary(pid),
                       )
                     else
                       const SizedBox.shrink(),
-                    if (_tabReady[2])
+                    if (_mountedTabs.contains(MainTabId.library))
                       LibraryTab(
                         targetPid: _libraryTargetPid,
                         targetCategory: _libraryTargetCategory,
@@ -251,7 +257,11 @@ class _MainScaffoldPageState extends State<MainScaffoldPage> with WidgetsBinding
                       )
                     else
                       const SizedBox.shrink(),
-                    if (_tabReady[3])
+                    if (_mountedTabs.contains(MainTabId.live))
+                      const LiveTab()
+                    else
+                      const SizedBox.shrink(),
+                    if (_mountedTabs.contains(MainTabId.profile))
                       const ProfileTab()
                     else
                       const SizedBox.shrink(),
@@ -264,8 +274,8 @@ class _MainScaffoldPageState extends State<MainScaffoldPage> with WidgetsBinding
                 border: Border(top: BorderSide(color: AppTheme.border, width: 0.5)),
               ),
               child: BottomNavigationBar(
-                currentIndex: _currentTabIndex,
-                onTap: _selectTab,
+                currentIndex: currentIndex,
+                onTap: (index) => _selectTab(tabOrder[index]),
                 items: [
                   const BottomNavigationBarItem(
                     icon: Icon(Icons.home_outlined),
@@ -281,6 +291,11 @@ class _MainScaffoldPageState extends State<MainScaffoldPage> with WidgetsBinding
                     icon: Icon(Icons.video_library_outlined),
                     activeIcon: Icon(Icons.video_library_rounded),
                     label: '片库',
+                  ),
+                  const BottomNavigationBarItem(
+                    icon: Icon(Icons.live_tv_outlined),
+                    activeIcon: Icon(Icons.live_tv_rounded),
+                    label: '直播',
                   ),
                   BottomNavigationBarItem(
                     icon: Stack(

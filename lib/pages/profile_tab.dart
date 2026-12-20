@@ -3,6 +3,7 @@ import '../common/app_theme.dart';
 import '../models/film_models.dart';
 import '../api/film_api.dart';
 import '../api/http_client.dart';
+import '../utils/app_toast.dart';
 import '../utils/auth_cookie_util.dart';
 import '../utils/server_config_manager.dart';
 import '../utils/source_guard.dart';
@@ -14,7 +15,9 @@ import '../components/profile_site_card.dart';
 
 /// 我的 Tab，对齐 OHOS `ProfileTab.ets`
 class ProfileTab extends StatefulWidget {
-  const ProfileTab({super.key});
+  final double bottomClearance;
+
+  const ProfileTab({super.key, this.bottomClearance = 0});
 
   @override
   State<ProfileTab> createState() => _ProfileTabState();
@@ -149,7 +152,7 @@ class _ProfileTabState extends State<ProfileTab> {
       return;
     }
     setState(() => _user = null);
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已退出登录')));
+    AppToast.show(context, '已退出登录');
   }
 
   String _sourceHost() {
@@ -354,11 +357,11 @@ class _ProfileTabState extends State<ProfileTab> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: AppTheme.contentMaxWidth),
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(
+              padding: EdgeInsets.fromLTRB(
                 AppTheme.spaceLg,
                 0,
                 AppTheme.spaceLg,
-                AppTheme.spaceLg,
+                AppTheme.spaceLg + widget.bottomClearance,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

@@ -12,11 +12,13 @@ import '../components/film_row.dart';
 import '../components/home_category_capsules.dart';
 import '../components/home_daily_strip.dart';
 import '../components/home_banner.dart';
+import '../utils/app_toast.dart';
 import '../utils/favorite_manager.dart';
 
 /// 首页推荐 Tab，对齐 OHOS `RecommendTab.ets`
 class RecommendTab extends StatefulWidget {
   final String siteName;
+  final double bottomClearance;
   final VoidCallback? onOpenSearch;
   final void Function(int pid, String category)? onOpenLibrary;
   final VoidCallback? onOpenCharts;
@@ -24,6 +26,7 @@ class RecommendTab extends StatefulWidget {
   const RecommendTab({
     super.key,
     required this.siteName,
+    this.bottomClearance = 0,
     this.onOpenSearch,
     this.onOpenLibrary,
     this.onOpenCharts,
@@ -85,9 +88,7 @@ class _RecommendTabState extends State<RecommendTab> {
   void _toast(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(milliseconds: 1400)),
-    );
+    AppToast.show(context, message, duration: const Duration(milliseconds: 1400));
   }
 
   Future<void> _loadHome({required bool fromPull, bool showHint = false}) async {
@@ -419,7 +420,7 @@ class _RecommendTabState extends State<RecommendTab> {
                   onSelectSubCategory: isCat ? (cat) => _openFilter(section.nav.id, '${cat.id}') : null,
                 );
               }),
-              const SizedBox(height: AppTheme.spaceSm),
+              SizedBox(height: AppTheme.spaceSm + widget.bottomClearance),
             ],
           ),
         ),

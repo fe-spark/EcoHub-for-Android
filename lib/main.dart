@@ -14,6 +14,7 @@ import 'pages/history_page.dart';
 import 'pages/favorite_page.dart';
 import 'pages/tip_page.dart';
 import 'pages/custom_player_page.dart';
+import 'pages/live_play_page.dart';
 import 'pages/play_page.dart';
 import 'pages/about_page.dart';
 import 'pages/settings_page.dart';
@@ -119,9 +120,13 @@ class _EcoHubAppState extends State<EcoHubApp> with WidgetsBindingObserver {
         },
         initialRoute: '/',
         onGenerateRoute: (settings) {
+          Widget page;
+          if (settings.name == '/live_play' && settings.arguments is LivePlayArgs) {
+            page = LivePlayPage(args: settings.arguments as LivePlayArgs);
+            return MaterialPageRoute(settings: settings, builder: (_) => page);
+          }
           final args = settings.arguments as Map<String, dynamic>? ?? {};
 
-          Widget page;
           switch (settings.name) {
             case '/':
               page = const SplashPage();

@@ -5,11 +5,13 @@ import '../common/app_theme.dart';
 class ScrollFab extends StatelessWidget {
   final bool visible;
   final VoidCallback onClickFab;
+  final double bottomPadding;
 
   const ScrollFab({
     super.key,
     required this.visible,
     required this.onClickFab,
+    this.bottomPadding = AppTheme.spaceLg,
   });
 
   @override
@@ -28,7 +30,12 @@ class ScrollFab extends StatelessWidget {
           child: IgnorePointer(
             ignoring: !visible,
             child: Padding(
-              padding: const EdgeInsets.all(AppTheme.spaceLg),
+              padding: EdgeInsets.fromLTRB(
+                AppTheme.spaceLg,
+                AppTheme.spaceLg,
+                AppTheme.spaceLg,
+                bottomPadding,
+              ),
               child: Container(
                 width: 44,
                 height: 44,

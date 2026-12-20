@@ -27,6 +27,7 @@ class VideoPlayerWidget extends StatefulWidget {
   final double initialTime;
   final bool showBack;
   final bool isFull;
+  final bool isLive;
   final bool hasPrev;
   final bool hasNext;
   final bool pageActive;
@@ -38,6 +39,9 @@ class VideoPlayerWidget extends StatefulWidget {
   final double bottomInset;
   final VoidCallback? onBack;
   final VoidCallback? onEnded;
+  final VoidCallback? onPlayStart;
+  final ValueChanged<String>? onPlaybackError;
+  final VoidCallback? onReconnect;
   final VoidCallback? onPrev;
   final VoidCallback? onNext;
   final void Function(bool full, {bool isPortrait})? onFullscreenChange;
@@ -61,6 +65,7 @@ class VideoPlayerWidget extends StatefulWidget {
     this.initialTime = 0,
     this.showBack = false,
     this.isFull = false,
+    this.isLive = false,
     this.hasPrev = false,
     this.hasNext = false,
     this.pageActive = true,
@@ -78,6 +83,9 @@ class VideoPlayerWidget extends StatefulWidget {
     this.bottomInset = 0,
     this.onBack,
     this.onEnded,
+    this.onPlayStart,
+    this.onPlaybackError,
+    this.onReconnect,
     this.onPrev,
     this.onNext,
     this.onFullscreenChange,
@@ -105,7 +113,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
   OverlayEntry? _toastOverlay;
   Timer? _toastTimer;
 
-  bool get _canDanmaku => widget.allowDanmaku && widget.filmId.trim().isNotEmpty;
+  bool get _canDanmaku => !widget.isLive && widget.allowDanmaku && widget.filmId.trim().isNotEmpty;
 
   @override
   double get currentPosition => _castCtrl.isCasting
@@ -139,7 +147,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     super.initState();
     _danmakuEnabled = AppSettingsManager.instance.danmakuEnabled;
     AppSettingsManager.instance.danmakuEnabledNotifier.addListener(_onDanmakuSettingChanged);
-    _playback.setAllowAdFilter(widget.allowAdFilter);
+    _playback.setAllowAdFilter(!widget.isLive && widget.allowAdFilter);
+    _playback.setIsLive(widget.isLive);
     _playback.onAdFilterFallback = () {
       if (!mounted) return;
       showToast('广告过滤异常，已自动切回原流');
@@ -151,6 +160,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     WidgetsBinding.instance.addObserver(this);
     _castCtrl.attachHost(this);
     _playback.onEnded = widget.onEnded;
+    _playback.onPlayStart = widget.onPlayStart;
+    _playback.onPlaybackError = widget.onPlaybackError;
     _playback.onProgress = (cur, dur) {
       if (!_castCtrl.isCasting) {
         widget.onProgress?.call(cur, dur);
@@ -181,15 +192,34 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     )..init();
 
     _playback.loadWindowLevels();
-    _playback.initPlayer(widget.videoUrl, initialTime: widget.initialTime);
+    if (widget.pageActive && widget.videoUrl.trim().isNotEmpty) {
+      _playback.initPlayer(widget.videoUrl, initialTime: widget.initialTime);
+    }
   }
 
   @override
   void didUpdateWidget(covariant VideoPlayerWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
     _playback.onEnded = widget.onEnded;
-    if (oldWidget.allowAdFilter != widget.allowAdFilter) {
-      _playback.setAllowAdFilter(widget.allowAdFilter);
+    _playback.onPlayStart = widget.onPlayStart;
+    _playback.onPlaybackError = widget.onPlaybackError;
+    if (oldWidget.isLive != widget.isLive || oldWidget.allowAdFilter != widget.allowAdFilter) {
+      _playback.setIsLive(widget.isLive);
+      _playback.setAllowAdFilter(!widget.isLive && widget.allowAdFilter);
+    }
+    if (oldWidget.pageActive != widget.pageActive) {
+      if (!widget.pageActive) {
+        if (!_castCtrl.isCasting) {
+          _playback.stopForInactive();
+        }
+        _syncAutoPip();
+        return;
+      }
+      if (!_castCtrl.isCasting && widget.videoUrl.trim().isNotEmpty) {
+        _playback.initPlayer(widget.videoUrl, initialTime: widget.isLive ? 0 : widget.initialTime);
+        _syncAutoPip();
+        return;
+      }
     }
     if (oldWidget.filmId != widget.filmId) {
       _danmakuStatus = null;
@@ -197,6 +227,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
       _ambiguousPromptKey = '';
     }
     if (oldWidget.videoUrl != widget.videoUrl || oldWidget.reloadToken != widget.reloadToken) {
+      if (!widget.pageActive && !_castCtrl.isCasting) {
+        return;
+      }
       if (_castCtrl.isCasting) {
         final consumed = _castCtrl.handleSourceChange();
         if (!consumed) {
@@ -246,9 +279,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
   void _syncAutoPip() {
     _pipCoord.syncAutoPip(
       isCasting: _castCtrl.isCasting,
-      videoUrl: widget.videoUrl,
+      videoUrl: widget.pageActive ? widget.videoUrl : '',
       errorText: _playback.errorText,
-      isPlaying: _playback.isPlaying,
+      isPlaying: widget.pageActive && _playback.isPlaying,
       isCompleted: _playback.isCompleted,
       hasPrev: widget.hasPrev,
       hasNext: widget.hasNext,
@@ -491,6 +524,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                 totalDuration: _playback.totalDuration,
                 isPlaying: _playback.isPlaying,
                 isFull: widget.isFull,
+                isLive: widget.isLive,
                 currentSpeed: _playback.currentSpeed,
                 currentBrightness: _playback.brightness,
                 currentVolume: _playback.volume,
@@ -548,6 +582,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                 ),
               PlayerSkinView(
                 isFull: widget.isFull,
+                isLive: widget.isLive,
                 edgeHud: widget.edgeHud,
                 showHud: _playback.showHud || pickerOpen,
                 showBack: widget.showBack,
@@ -615,6 +650,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                   currentSpeed: _playback.currentSpeed,
                   scaleMode: _playback.scaleMode,
                   muted: _playback.muted,
+                  isLive: widget.isLive,
                   canDanmaku: _canDanmaku,
                   danmakuEnabled: _danmakuEnabled,
                   danmakuStatus: _danmakuStatus,
@@ -633,9 +669,19 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                 ),
                 onRetry: () {
                   if (!_castCtrl.isCasting) {
-                    _playback.initPlayer(widget.videoUrl);
+                    if (widget.onReconnect != null) {
+                      widget.onReconnect!();
+                    } else {
+                      _playback.initPlayer(widget.videoUrl);
+                    }
                   }
                 },
+                onReconnect: widget.onReconnect ??
+                    () {
+                      if (!_castCtrl.isCasting && widget.videoUrl.trim().isNotEmpty) {
+                        _playback.initPlayer(widget.videoUrl);
+                      }
+                    },
                 onPrev: widget.onPrev,
                 onNext: widget.onNext,
                 onSeekBack10: () {

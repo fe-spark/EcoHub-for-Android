@@ -23,6 +23,7 @@ class PlayerGestureHandler extends StatefulWidget {
   final Duration totalDuration;
   final bool isPlaying;
   final bool isFull;
+  final bool isLive;
   final double currentSpeed;
   final double currentBrightness;
   final double currentVolume;
@@ -42,6 +43,7 @@ class PlayerGestureHandler extends StatefulWidget {
     required this.totalDuration,
     required this.isPlaying,
     required this.isFull,
+    this.isLive = false,
     this.currentSpeed = 1.0,
     this.currentBrightness = 0.5,
     this.currentVolume = 0.8,
@@ -86,7 +88,7 @@ class _PlayerGestureHandlerState extends State<PlayerGestureHandler> {
 
     if (_dragMode == 1) {
       if (absDx < 10 && absDy < 10) return;
-      if (absDx > 15 && absDx > absDy * 1.1 && widget.totalDuration.inSeconds > 0) {
+      if (!widget.isLive && absDx > 15 && absDx > absDy * 1.1 && widget.totalDuration.inSeconds > 0) {
         _dragMode = 2; // Seek
       } else if (widget.isFull && absDy >= 15 && absDy > absDx * 1.1) {
         final isLeft = _dragStartOffset.dx <= constraints.maxWidth / 2;
@@ -146,7 +148,7 @@ class _PlayerGestureHandlerState extends State<PlayerGestureHandler> {
   }
 
   void _onLongPressStart(LongPressStartDetails details) {
-    if (!widget.isPlaying) return;
+    if (widget.isLive || !widget.isPlaying) return;
     _isLongPressing = true;
     _preLongPressSpeed = widget.currentSpeed;
     widget.onSpeedChange(PlayerSpeed.fastRate);

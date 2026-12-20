@@ -24,6 +24,7 @@ class LibraryTab extends StatefulWidget {
   final int targetPid;
   final String targetCategory;
   final int targetToken;
+  final double bottomClearance;
   final Future<List<CategoryItem>> Function()? navLoader;
 
   const LibraryTab({
@@ -32,6 +33,7 @@ class LibraryTab extends StatefulWidget {
     this.targetPid = 0,
     this.targetCategory = '',
     this.targetToken = 0,
+    this.bottomClearance = 0,
     this.navLoader,
   });
 
@@ -387,6 +389,7 @@ class _LibraryTabState extends State<LibraryTab> {
         reloadToken: _reloadToken,
         headerHeight: 0,
         embedded: true,
+        bottomClearance: widget.bottomClearance,
         onReset: () {
           if (mounted) {
             setState(() {
