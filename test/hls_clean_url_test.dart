@@ -4,16 +4,15 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
-  test('buildHlsCleanUrl only rewrites http m3u8 and keeps the provide key', () {
+  test('buildHlsCleanUrl only rewrites http m3u8 without query key', () {
     expect(isHttpM3u8Url('https://cdn.example.com/vod/index.m3u8?k=1'), isTrue);
     expect(isHttpM3u8Url('https://cdn.example.com/vod/video.mp4'), isFalse);
     expect(
       buildHlsCleanUrl(
         'https://cdn.example.com/vod/a.m3u8?x=1',
         apiBase: 'https://eco.example.com/api',
-        provideKey: 'a+b',
       ),
-      'https://eco.example.com/api/hls/clean?u=https%3A%2F%2Fcdn.example.com%2Fvod%2Fa.m3u8%3Fx%3D1&key=a%2Bb',
+      'https://eco.example.com/api/hls/clean?u=https%3A%2F%2Fcdn.example.com%2Fvod%2Fa.m3u8%3Fx%3D1',
     );
     expect(buildHlsCleanUrl('https://cdn.example.com/a.mp4', apiBase: 'https://eco.example.com/api'), isNull);
     expect(buildHlsCleanUrl('https://cdn.example.com/a.m3u8', apiBase: ''), isNull);

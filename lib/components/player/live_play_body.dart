@@ -3,9 +3,10 @@ import '../../common/app_theme.dart';
 import '../../components/player/danmaku_status.dart';
 import '../../components/player/play_side_tabs.dart';
 import '../../models/film_models.dart';
+import '../../services/play_source_probe.dart';
 import '../../utils/breakpoint.dart';
 
-/// 播放页主体布局（分屏与非分屏），对齐 PlayPage / LivePlayPage
+/// 播放页主体布局（分屏与非分屏）
 class LivePlayBody extends StatelessWidget {
   final bool isSplit;
   final bool isFull;
@@ -37,6 +38,12 @@ class LivePlayBody extends StatelessWidget {
   final bool isCasting;
   final VoidCallback? onToggleDanmaku;
   final VoidCallback? onCast;
+  final bool isProbing;
+  final String probeStatusText;
+  final Map<String, SourceProbeResult>? probeBySourceId;
+  final Set<String>? probingSourceIds;
+  final String preferredSourceId;
+  final VoidCallback? onRetestPrefer;
 
   const LivePlayBody({
     super.key,
@@ -70,6 +77,12 @@ class LivePlayBody extends StatelessWidget {
     this.isCasting = false,
     this.onToggleDanmaku,
     this.onCast,
+    this.isProbing = false,
+    this.probeStatusText = '',
+    this.probeBySourceId,
+    this.probingSourceIds,
+    this.preferredSourceId = '',
+    this.onRetestPrefer,
   });
 
   /// 横屏/平板专属侧边栏宽度计算，对齐 OHOS: min(360, max(280, windowWidth * 0.38))
@@ -110,6 +123,12 @@ class LivePlayBody extends StatelessWidget {
       isCasting: isCasting,
       onToggleDanmaku: onToggleDanmaku,
       onCast: onCast,
+      isProbing: isProbing,
+      probeStatusText: probeStatusText,
+      probeBySourceId: probeBySourceId,
+      probingSourceIds: probingSourceIds,
+      preferredSourceId: preferredSourceId,
+      onRetestPrefer: onRetestPrefer,
     );
   }
 

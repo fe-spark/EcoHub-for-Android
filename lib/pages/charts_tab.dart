@@ -212,6 +212,7 @@ class _ChartsTabState extends State<ChartsTab> {
       ),
       child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
                 height: 44,

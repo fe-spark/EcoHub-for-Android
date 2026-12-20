@@ -3,6 +3,7 @@ import '../common/app_theme.dart';
 import '../utils/server_config_manager.dart';
 import '../utils/app_version_util.dart';
 import '../api/film_api.dart';
+import '../api/http_client.dart';
 import '../components/app_icon.dart';
 import '../components/version_update_dialog.dart';
 
@@ -58,6 +59,7 @@ class _SplashPageState extends State<SplashPage> {
     });
 
     var ok = false;
+    var needLogin = false;
     for (var i = 0; i < _probeAttempts; i++) {
       if (i > 0) {
         setState(() {
@@ -65,7 +67,11 @@ class _SplashPageState extends State<SplashPage> {
         });
       }
       try {
-        await FilmApi.getSiteConfig(force: true, timeoutMs: _probeTimeoutMs);
+        final cfg = await FilmApi.getSiteConfig(force: true, timeoutMs: _probeTimeoutMs);
+        if (cfg.state && cfg.privateAccess) {
+          final authOk = await HttpClient.instance.checkPrivateAccessValid(timeoutMs: _probeTimeoutMs);
+          needLogin = !authOk;
+        }
         ok = true;
         break;
       } catch (_) {}
@@ -82,6 +88,15 @@ class _SplashPageState extends State<SplashPage> {
         context,
         '/server_config',
         arguments: {'mode': 'reconnect'},
+      );
+      return;
+    }
+
+    if (needLogin) {
+      Navigator.pushReplacementNamed(
+        context,
+        '/login',
+        arguments: {'required': true, 'hint': '该站点已开启前台需登录访问，请登录账号'},
       );
       return;
     }

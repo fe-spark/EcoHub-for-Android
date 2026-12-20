@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ecohub_android/components/player/player_bars.dart';
 import 'package:ecohub_android/components/player/player_skin_view.dart';
-import 'package:ecohub_android/services/server_compat.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -97,15 +96,5 @@ void main() {
     );
 
     expect(find.text('弹幕'), findsNothing);
-  });
-
-  test('ServerCompat canDanmaku is only true for v3', () async {
-    await ServerCompat.instance.markFallbackV2('test_v2_scope');
-    expect(ServerCompat.instance.isV3, isFalse);
-    expect(ServerCompat.instance.canDanmaku, isFalse);
-
-    await ServerCompat.instance.updateFromProvideApp({'protocol': 3, 'version': '3.0.0'}, 'test_v2_scope');
-    expect(ServerCompat.instance.isV3, isTrue);
-    expect(ServerCompat.instance.canDanmaku, isTrue);
   });
 }

@@ -219,6 +219,7 @@ class _LibraryTabState extends State<LibraryTab> {
       ),
       child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
                 height: 44,

@@ -10,6 +10,7 @@ class SourceGuard {
   static int _skipCount = 0;
   static Timer? _reconnectSkipTimer;
   static final List<VoidCallback> _listeners = [];
+  static VoidCallback? onContinueDefault;
   static GlobalKey<NavigatorState>? navigatorKey;
 
   static void markReconnectedCooldown([Duration duration = const Duration(seconds: 4)]) {
@@ -51,30 +52,32 @@ class SourceGuard {
     _listeners.remove(listener);
   }
 
-  static void intercept({VoidCallback? onContinue}) {
+  static bool intercept({VoidCallback? onContinue, String mode = 'reconnect'}) {
     if (_skipCount > 0 || _intercepting) {
-      return;
+      return false;
     }
     if (ServerConfigManager.instance.getCachedServerUrl().isEmpty) {
-      return;
+      return false;
     }
     final name = EcoHubRouteObserver.currentName;
-    if (name == EcoHubRouteObserver.serverConfig) {
-      return;
+    if (name == EcoHubRouteObserver.serverConfig || name == EcoHubRouteObserver.login) {
+      return false;
     }
     if (name == EcoHubRouteObserver.play) {
-      _showPlayConfirm(onContinue);
-      return;
+      _showPlayConfirm(onContinue, mode: mode);
+      return true;
     }
-    _doNavigate();
+    _doNavigate(mode: mode);
+    return true;
   }
 
-  static void _showPlayConfirm(VoidCallback? onContinue) {
+  static void _showPlayConfirm(VoidCallback? onContinue, {String mode = 'reconnect'}) {
     final ctx = navigatorKey?.currentContext;
     if (ctx == null) {
-      _doNavigate();
+      _doNavigate(mode: mode);
       return;
     }
+    final isLogin = mode == 'login';
     _intercepting = true;
     showDialog<void>(
       context: ctx,
@@ -84,26 +87,38 @@ class SourceGuard {
           canPop: false,
           child: AlertDialog(
             backgroundColor: AppTheme.bgElevated,
-            title: const Text('软件源失联', style: TextStyle(color: AppTheme.textPrimary, fontSize: 16)),
-            content: const Text(
-              '检测到当前软件源连接异常，是否前往重新配置？',
-              style: TextStyle(color: AppTheme.textSecondary, fontSize: 14),
+            title: Text(
+              isLogin ? '登录已失效' : '软件源失联',
+              style: const TextStyle(color: AppTheme.textPrimary, fontSize: 16),
+            ),
+            content: Text(
+              isLogin
+                  ? '当前账号登录状态已失效，是否前往重新登录？'
+                  : '检测到当前软件源连接异常，是否前往重新配置？',
+              style: const TextStyle(color: AppTheme.textSecondary, fontSize: 14),
             ),
             actions: [
               TextButton(
                 onPressed: () {
                   Navigator.pop(dialogCtx);
                   _intercepting = false;
-                  onContinue?.call();
+                  if (onContinue != null) {
+                    onContinue();
+                  } else {
+                    onContinueDefault?.call();
+                  }
                 },
                 child: const Text('继续观看', style: TextStyle(color: AppTheme.textMuted)),
               ),
               TextButton(
                 onPressed: () {
                   Navigator.pop(dialogCtx);
-                  _doNavigate();
+                  _doNavigate(mode: mode);
                 },
-                child: const Text('更换软件源', style: TextStyle(color: AppTheme.accent, fontWeight: FontWeight.bold)),
+                child: Text(
+                  isLogin ? '重新登录' : '更换软件源',
+                  style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.bold),
+                ),
               ),
             ],
           ),
@@ -112,15 +127,19 @@ class SourceGuard {
     );
   }
 
-  static void _doNavigate() {
+  static void _doNavigate({String mode = 'reconnect'}) {
     final nav = navigatorKey?.currentState;
     if (nav == null) {
       _intercepting = false;
       return;
     }
     _intercepting = true;
-    nav.pushNamed('/server_config', arguments: {'mode': 'reconnect'}).then((_) {
-      // 配源页 dispose 会 markClosed；若被意外 pop 也要放开锁
+    final route = mode == 'login' ? '/login' : '/server_config';
+    final args = mode == 'login'
+        ? {'required': true, 'hint': '登录状态已失效，请重新登录'}
+        : {'mode': mode};
+    nav.pushNamed(route, arguments: args).then((_) {
+      // 配源页/登录页 dispose 会 markClosed；若被意外 pop 也要放开锁
     }).catchError((_) {
       _intercepting = false;
     });

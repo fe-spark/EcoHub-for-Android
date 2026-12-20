@@ -7,6 +7,7 @@ const _skipRoutes = {
   '/search',
   '/filter',
   '/server_config',
+  '/login',
 };
 
 const _screenNames = {
@@ -22,6 +23,7 @@ class EcoHubRouteObserver extends NavigatorObserver {
   static String? currentName;
   static const play = '/play';
   static const serverConfig = '/server_config';
+  static const login = '/login';
   static const splash = '/';
   static const main = '/main';
 

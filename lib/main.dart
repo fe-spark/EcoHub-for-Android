@@ -6,6 +6,7 @@ import 'utils/source_guard.dart';
 import 'pages/splash_page.dart';
 import 'pages/main_scaffold_page.dart';
 import 'pages/server_config_page.dart';
+import 'pages/login_page.dart';
 import 'pages/daily_updates_tab.dart';
 import 'pages/filter_page.dart';
 import 'pages/search_page.dart';
@@ -14,12 +15,10 @@ import 'pages/favorite_page.dart';
 import 'pages/tip_page.dart';
 import 'pages/custom_player_page.dart';
 import 'pages/play_page.dart';
-import 'pages/live_play_page.dart';
 import 'pages/about_page.dart';
 import 'pages/settings_page.dart';
 import 'services/route_observer.dart';
 import 'utils/server_config_manager.dart';
-import 'utils/history_manager.dart';
 import 'utils/site_heartbeat.dart';
 import 'utils/app_settings_manager.dart';
 import 'utils/telemetry_reporter.dart';
@@ -59,7 +58,6 @@ void main() async {
   ]);
   TelemetryReporter.instance.installGlobalHooks();
   FilmApi.onConfigChange((config) => TelemetryReporter.instance.syncConfig(config.telemetry));
-  await HistoryManager.migrateLegacy();
 
   runApp(const EcoHubApp());
 }
@@ -136,6 +134,16 @@ class _EcoHubAppState extends State<EcoHubApp> with WidgetsBindingObserver {
                 mode: args['mode'] ?? '',
               );
               break;
+            case '/login':
+              page = LoginPage(
+                origin: args['origin'] ?? '',
+                siteName: args['siteName'] ?? '',
+                siteLogo: args['siteLogo'] ?? '',
+                hint: args['hint'] ?? '',
+                requiredLogin: args['required'] == true,
+                fromSourceConfig: args['fromSourceConfig'] == true,
+              );
+              break;
             case '/filter':
               page = FilterPage(
                 pid: args['Pid'] ?? args['pid'] ?? '',
@@ -172,15 +180,6 @@ class _EcoHubAppState extends State<EcoHubApp> with WidgetsBindingObserver {
                 sourceId: args['sourceId'] ?? '',
                 episodeIndex: args['episodeIndex'] != null ? int.tryParse('${args['episodeIndex']}') : null,
                 currentTime: args['currentTime'] != null ? double.tryParse('${args['currentTime']}') : null,
-              );
-              break;
-            case '/play/live':
-              page = LivePlayPage(
-                sourceId: args['sourceId'] ?? '',
-                sourceMid: args['sourceMid'] ?? '',
-                episodeIndex: args['episodeIndex'] != null ? int.tryParse('${args['episodeIndex']}') : null,
-                currentTime: args['currentTime'] != null ? double.tryParse('${args['currentTime']}') : null,
-                title: args['title'] ?? '',
               );
               break;
             case '/about':

@@ -37,6 +37,14 @@ class SiteHeartbeat {
       checkSiteClosedState(config);
     });
     HttpClient.onMaintenance = FilmApi.notifyMaintenance;
+    SourceGuard.onContinueDefault = _scheduleContinueBackoff;
+  }
+
+  void _scheduleContinueBackoff() {
+    _consecutiveFailures = 0;
+    if (_running) {
+      _scheduleNext(_continueBackoffMs);
+    }
   }
 
   void start() {
@@ -97,7 +105,9 @@ class SiteHeartbeat {
     if (serverUrl.isEmpty) return;
 
     final name = EcoHubRouteObserver.currentName;
-    if (name == EcoHubRouteObserver.serverConfig || name == EcoHubRouteObserver.splash) {
+    if (name == EcoHubRouteObserver.serverConfig ||
+        name == EcoHubRouteObserver.login ||
+        name == EcoHubRouteObserver.splash) {
       if (_running) {
         _scheduleNext(_heartbeatIntervalMs);
       }
@@ -124,13 +134,15 @@ class SiteHeartbeat {
         final authOk = await HttpClient.instance.checkPrivateAccessValid(timeoutMs: _probeTimeoutMs);
         if (gen != _generation) return;
         if (!authOk) {
-          authBlocked = true;
-          SourceGuard.intercept(onContinue: () {
-            _consecutiveFailures = 0;
-            if (_running) {
-              _scheduleNext(_continueBackoffMs);
-            }
-          });
+          final handled = SourceGuard.intercept(
+            mode: 'login',
+            onContinue: _scheduleContinueBackoff,
+          );
+          if (handled) {
+            authBlocked = true;
+            return;
+          }
+          _scheduleContinueBackoff();
           return;
         }
       }
@@ -164,6 +176,7 @@ class SiteHeartbeat {
     if (config.state) return;
     final name = EcoHubRouteObserver.currentName;
     if (name == EcoHubRouteObserver.serverConfig ||
+        name == EcoHubRouteObserver.login ||
         name == EcoHubRouteObserver.splash ||
         name == EcoHubRouteObserver.main) {
       return;

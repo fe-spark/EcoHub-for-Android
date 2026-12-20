@@ -15,7 +15,6 @@ import '../cast/player_cast_controller.dart';
 import '../cast/player_cast_hud.dart';
 import '../../types/dlna_types.dart';
 import '../../utils/app_settings_manager.dart';
-import '../../services/server_compat.dart';
 
 /// 跨平台视频播放器，全量对齐 OHOS `VideoPlayer.ets`
 class VideoPlayerWidget extends StatefulWidget {
@@ -106,7 +105,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
   OverlayEntry? _toastOverlay;
   Timer? _toastTimer;
 
-  bool get _canDanmaku => widget.allowDanmaku && ServerCompat.instance.canDanmaku && widget.filmId.trim().isNotEmpty;
+  bool get _canDanmaku => widget.allowDanmaku && widget.filmId.trim().isNotEmpty;
 
   @override
   double get currentPosition => _castCtrl.isCasting

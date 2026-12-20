@@ -27,15 +27,13 @@ bool isHttpM3u8Url(String rawUrl) {
   return path.contains('.m3u8');
 }
 
-/// 把点播地址换成 {apiBase}/hls/clean。私有化站点把订阅密钥放进 query，播放器后续子清单才能带上。
-String? buildHlsCleanUrl(String rawUrl, {required String apiBase, String provideKey = ''}) {
+/// 把点播地址换成 {apiBase}/hls/clean；私有化站点鉴权改由请求头 Cookie 携带登录态。
+String? buildHlsCleanUrl(String rawUrl, {required String apiBase}) {
   final target = rawUrl.trim();
   final base = apiBase.trim();
   if (base.isEmpty || !isHttpM3u8Url(target)) return null;
   final root = base.endsWith('/') ? base.substring(0, base.length - 1) : base;
-  final params = <String, String>{'u': target};
-  if (provideKey.isNotEmpty) params['key'] = provideKey;
-  return Uri.parse('$root/hls/clean').replace(queryParameters: params).toString();
+  return Uri.parse('$root/hls/clean').replace(queryParameters: {'u': target}).toString();
 }
 
 /// 主清单没有分片统计，返回 null。媒体清单没有响应头时按 0 段提示。
@@ -67,7 +65,7 @@ CloudHlsPlay planCloudHlsPlay(
   final url = rawUrl.trim();
   if (!enabled || !allowAdFilter) return CloudHlsPlay(playUrl: url);
   final manager = ServerConfigManager.instance;
-  final clean = buildHlsCleanUrl(url, apiBase: manager.getApiBase(), provideKey: manager.provideKey);
+  final clean = buildHlsCleanUrl(url, apiBase: manager.getApiBase());
   if (clean == null) return CloudHlsPlay(playUrl: url);
   return CloudHlsPlay(playUrl: clean, viaCloud: true);
 }
@@ -97,10 +95,12 @@ Future<String?> readCloudAdFilterSummary(String cleanUrl, {http.Client? client})
   try {
     var currentUrl = cleanUrl;
     for (var hop = 0; hop < 3; hop++) {
-      final resp = await httpClient.get(Uri.parse(currentUrl), headers: const {
+      final headers = <String, String>{
         'Accept': '*/*',
         'User-Agent': 'EcoHub-App',
-      }).timeout(const Duration(seconds: 20));
+        ...ServerConfigManager.instance.authHeadersForUrl(currentUrl),
+      };
+      final resp = await httpClient.get(Uri.parse(currentUrl), headers: headers).timeout(const Duration(seconds: 20));
       if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
       final info = readCleanPlaylistInfo(resp.headers['x-adfilter-removed'], resp.body);
       if (info != null) {

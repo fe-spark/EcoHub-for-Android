@@ -1,5 +1,14 @@
 # EcoHub Android 客户端完全复刻鸿蒙端实现文档
 
+> [!IMPORTANT]
+> 本文档为历史基线规格（2026-09-09），早于以下架构调整：
+> - 已移除 `LivePlayPage`、`LivePlayErrorView`、`LivePlayRelatedView`、`QrScanPage`、`?key=` 接入与旧版 `ServerCompat` 兼容分支。
+> - 已拆分为独立 `ServerConfigPage`（`GET /api/config/basic`）与 `LoginPage`（`POST /api/login` Cookie 会话）。
+> - 收藏与历史已对齐 Web 端账号云端同步（登录态云端分页 + `409` 重试 + 下架占位；未登录态隐藏收藏、历史保留本地）。
+> - 播放页已新增多线路静默测速（串行采样、302 跟踪、切源单测、双行卡片）。
+>
+> 最新页面路由与模块结构请以 [README.md](../README.md) 和 [RELEASE.md](../RELEASE.md) 为准。
+
 | 字段 | 内容 |
 |------|------|
 | 文档标题 | EcoHub Android（Flutter）完全复刻 HarmonyOS 客户端实现规格 |

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
+import '../../utils/server_config_manager.dart';
 
 /// 视频控制器创建工厂类型
 typedef VideoControllerFactory = VideoPlayerController Function(
@@ -52,12 +53,17 @@ class PlayerViewFallback {
     _preferPlatformView = false;
   }
 
-  /// 默认网络视频控制器工厂
+  /// 默认网络视频控制器工厂（同源清洗地址自动附带登录 Cookie）
   static VideoPlayerController defaultFactory(
     Uri uri, {
     required VideoViewType viewType,
   }) {
-    return VideoPlayerController.networkUrl(uri, viewType: viewType);
+    final headers = ServerConfigManager.instance.authHeadersForUrl(uri.toString());
+    return VideoPlayerController.networkUrl(
+      uri,
+      httpHeaders: headers,
+      viewType: viewType,
+    );
   }
 
   /// 解析本次初始化应使用的视图类型

@@ -6,6 +6,7 @@ import '../film_grid.dart';
 import '../loading_view.dart';
 import 'danmaku_status.dart';
 import 'play_detail_panel.dart';
+import '../../services/play_source_probe.dart';
 
 /// 播放页面侧边/底部切换面板（影视详情与相关推荐）
 class PlaySideTabs extends StatelessWidget {
@@ -39,6 +40,12 @@ class PlaySideTabs extends StatelessWidget {
   final bool isCasting;
   final VoidCallback? onToggleDanmaku;
   final VoidCallback? onCast;
+  final bool isProbing;
+  final String probeStatusText;
+  final Map<String, SourceProbeResult>? probeBySourceId;
+  final Set<String>? probingSourceIds;
+  final String preferredSourceId;
+  final VoidCallback? onRetestPrefer;
 
   const PlaySideTabs({
     super.key,
@@ -72,6 +79,12 @@ class PlaySideTabs extends StatelessWidget {
     this.isCasting = false,
     this.onToggleDanmaku,
     this.onCast,
+    this.isProbing = false,
+    this.probeStatusText = '',
+    this.probeBySourceId,
+    this.probingSourceIds,
+    this.preferredSourceId = '',
+    this.onRetestPrefer,
   });
 
   Widget _buildTabItem(String title, int index) {
@@ -157,6 +170,12 @@ class PlaySideTabs extends StatelessWidget {
       onCast: onCast,
       onOpenRelated: onOpenRelated,
       onViewAllRelated: enableTabJump ? () => onTabChange(1) : null,
+      isProbing: isProbing,
+      probeStatusText: probeStatusText,
+      probeBySourceId: probeBySourceId,
+      probingSourceIds: probingSourceIds,
+      preferredSourceId: preferredSourceId,
+      onRetestPrefer: onRetestPrefer,
     );
   }
 

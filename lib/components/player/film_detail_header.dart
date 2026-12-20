@@ -135,26 +135,33 @@ class _FilmDetailHeaderState extends State<FilmDetailHeader> {
   }
 
   Future<void> _toggleFavorite() async {
-    if (widget.filmId.isEmpty || widget.name.isEmpty) return;
+    if (!FavoriteManager.isCloud || widget.filmId.isEmpty || widget.name.isEmpty) return;
     final desc = widget.descriptor;
-    final next = await FavoriteManager.toggle(FavoriteItem(
-      id: widget.filmId,
-      name: widget.name,
-      picture: widget.picture,
-      cName: desc?.cName ?? '',
-      remarks: desc?.remarks ?? '',
-      year: desc?.year ?? '',
-      area: desc?.area ?? '',
-      subTitle: widget.subTitle,
-      actor: widget.actor,
-      director: desc?.director ?? '',
-      createdAt: DateTime.now().millisecondsSinceEpoch,
-    ));
-    if (!mounted) return;
-    setState(() => _isFav = next);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(next ? '已加入收藏' : '已取消收藏')),
-    );
+    try {
+      final next = await FavoriteManager.toggle(FavoriteItem(
+        id: widget.filmId,
+        name: widget.name,
+        picture: widget.picture,
+        cName: desc?.cName ?? '',
+        remarks: desc?.remarks ?? '',
+        year: desc?.year ?? '',
+        area: desc?.area ?? '',
+        subTitle: widget.subTitle,
+        actor: widget.actor,
+        director: desc?.director ?? '',
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+      ));
+      if (!mounted) return;
+      setState(() => _isFav = next);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(next ? '已加入收藏' : '已取消收藏')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('收藏更新失败，请稍后重试')),
+      );
+    }
   }
 
   void _openDialog() {
@@ -390,13 +397,14 @@ class _FilmDetailHeaderState extends State<FilmDetailHeader> {
                       : (widget.danmakuStatus?.shortLabel ?? ''),
                   onTap: widget.onToggleDanmaku,
                 ),
-              _buildActionItem(
-                icon: _isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                label: _isFav ? '已收藏' : '收藏',
-                active: _isFav,
-                enabled: true,
-                onTap: _toggleFavorite,
-              ),
+              if (FavoriteManager.isCloud)
+                _buildActionItem(
+                  icon: _isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                  label: _isFav ? '已收藏' : '收藏',
+                  active: _isFav,
+                  enabled: true,
+                  onTap: _toggleFavorite,
+                ),
               _buildActionItem(
                 icon: Icons.cast_rounded,
                 label: widget.isCasting ? '投屏中' : '投屏',

@@ -7,6 +7,8 @@ import 'film_detail_header.dart';
 import 'play_episode_sheet.dart';
 import 'play_group_bar.dart';
 import 'play_related_section.dart';
+import 'play_source_prefer_bar.dart';
+import '../../services/play_source_probe.dart';
 
 /// 播放页详情面板：紧凑头部 + 播放源条 + 横向单行速选 + 半屏抽屉 + 相关推荐
 class PlayDetailPanel extends StatefulWidget {
@@ -38,6 +40,12 @@ class PlayDetailPanel extends StatefulWidget {
   final String relatedTitle;
   final ValueChanged<MovieBasicInfo>? onOpenRelated;
   final VoidCallback? onViewAllRelated;
+  final bool isProbing;
+  final String probeStatusText;
+  final Map<String, SourceProbeResult>? probeBySourceId;
+  final Set<String>? probingSourceIds;
+  final String preferredSourceId;
+  final VoidCallback? onRetestPrefer;
 
   const PlayDetailPanel({
     super.key,
@@ -69,6 +77,12 @@ class PlayDetailPanel extends StatefulWidget {
     this.relatedTitle = '相关推荐',
     this.onOpenRelated,
     this.onViewAllRelated,
+    this.isProbing = false,
+    this.probeStatusText = '',
+    this.probeBySourceId,
+    this.probingSourceIds,
+    this.preferredSourceId = '',
+    this.onRetestPrefer,
   });
 
   @override
@@ -120,7 +134,9 @@ class _PlayDetailPanelState extends State<PlayDetailPanel> {
         oldWidget.playingSourceId != widget.playingSourceId) {
       if (widget.viewingSourceId == widget.playingSourceId) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _syncEpisodeBar(true);
+          if (!mounted) return;
+          _syncSourceBar(true);
+          _syncEpisodeBar(true);
         });
       }
     }
@@ -232,7 +248,6 @@ class _PlayDetailPanelState extends State<PlayDetailPanel> {
       isReversed: _isReversed,
       isSplit: widget.isSplit,
       remarks: widget.descriptor?.remarks ?? '',
-      onViewSource: widget.onViewSource,
       onSelectEpisode: widget.onSelectEpisode,
       onReversedChange: (rev) {
         if (mounted) {
@@ -365,6 +380,7 @@ class _PlayDetailPanelState extends State<PlayDetailPanel> {
           )
         else
           SizedBox(
+            width: double.infinity,
             height: 38,
             child: SingleChildScrollView(
               controller: _episodeScroller,
@@ -435,7 +451,16 @@ class _PlayDetailPanelState extends State<PlayDetailPanel> {
         if (widget.sources.isNotEmpty || _episodeList().isNotEmpty) ...[
           const Divider(color: AppTheme.borderSolid, height: 1),
           if (widget.sources.isNotEmpty) ...[
-            const SizedBox(height: 12),
+            if (widget.sources.length > 1)
+              PlaySourcePreferBar(
+                sourceCount: widget.sources.length,
+                isProbing: widget.isProbing,
+                statusText: widget.probeStatusText,
+                rightInset: widget.rightInset,
+                onRetest: widget.onRetestPrefer,
+              )
+            else
+              const SizedBox(height: 12),
             PlaySourceStrip(
               sources: widget.sources,
               viewingSourceId: widget.viewingSourceId,
@@ -443,6 +468,10 @@ class _PlayDetailPanelState extends State<PlayDetailPanel> {
               scroller: _sourceScroller,
               rightInset: widget.rightInset,
               sourceKeys: _sourceKeys,
+              probeBySourceId: widget.probeBySourceId,
+              probingSourceIds: widget.probingSourceIds,
+              preferredSourceId: widget.preferredSourceId,
+              isProbing: widget.isProbing,
             ),
             const SizedBox(height: 8),
           ],

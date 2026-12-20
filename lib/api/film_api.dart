@@ -149,39 +149,15 @@ class FilmApi {
     String id, {
     String playFrom = '',
     int episode = 0,
-    String sid = '',
   }) async {
-    // TODO(清理v2兼容): v2 旧版现场直连详情转发，停止支持 v2.x 后移除
-    if ((id.isEmpty || id == '0') && sid.isNotEmpty) {
-      return getLivePlayInfo(playFrom, sid, episode: episode);
-    }
     final params = {
       'id': id,
       'playFrom': playFrom,
       'episode': episode,
-      if (sid.isNotEmpty) 'sid': sid,
     };
     final res = await HttpClient.instance.get(ServerCompat.instance.endpoint(ApiEndpoint.playInfo), params: params, timeoutMs: 20000);
     if (res.code != 0 || res.data == null) {
       throw Exception(res.msg.isNotEmpty ? res.msg : '播放数据获取失败');
-    }
-    return ApiParser.parsePlay(res.data);
-  }
-
-  /// TODO(清理v2兼容): v2.x 旧版直播/现场详情与相关推荐接口，停止支持 v2.x 后连同 LivePlayPage 一并移除
-  static Future<PlayInfo> getLivePlayInfo(
-    String source,
-    String sid, {
-    int episode = 0,
-  }) async {
-    final params = {
-      'source': source,
-      'sid': sid,
-      'episode': episode,
-    };
-    final res = await HttpClient.instance.get(ServerCompat.instance.endpoint(ApiEndpoint.livePlayInfo), params: params, timeoutMs: 20000);
-    if (res.code != 0 || res.data == null) {
-      throw Exception(res.msg.isNotEmpty ? res.msg : '现场播放数据获取失败');
     }
     return ApiParser.parsePlay(res.data);
   }
@@ -195,22 +171,6 @@ class FilmApi {
     return [];
   }
 
-  static Future<List<MovieBasicInfo>> getLiveRelate(
-    String source, {
-    dynamic cid = 0,
-    dynamic sid = 0,
-  }) async {
-    final params = {
-      'source': source,
-      'cid': cid ?? 0,
-      'sid': sid ?? 0,
-    };
-    final res = await HttpClient.instance.get(ServerCompat.instance.endpoint(ApiEndpoint.liveRelate), params: params);
-    if (res.data is List) {
-      return ApiParser.parseMovies(res.data);
-    }
-    return [];
-  }
   /// 获取指定影片分集弹幕列表及响应顶层的 meta，对齐 OHOS / Web 端。
   /// 支持传入手动指定的 animeId / animeTitle；接口返回失败码时抛出异常。
   static Future<({List<DanmakuComment> list, DanmakuMeta? meta})> getDanmaku(
@@ -220,7 +180,7 @@ class FilmApi {
     int animeId = 0,
     String animeTitle = '',
   }) async {
-    if (!ServerCompat.instance.canDanmaku || mid.trim().isEmpty) return (list: <DanmakuComment>[], meta: null);
+    if (mid.trim().isEmpty) return (list: <DanmakuComment>[], meta: null);
     final params = <String, dynamic>{
       'mid': mid,
       'episode': episode,
@@ -252,7 +212,7 @@ class FilmApi {
     String color = '#FFFFFF',
     int mode = 0,
   }) async {
-    if (!ServerCompat.instance.canDanmaku || '$mid'.trim().isEmpty) return false;
+    if ('$mid'.trim().isEmpty) return false;
     final body = {
       'mid': mid,
       'episode': episode,

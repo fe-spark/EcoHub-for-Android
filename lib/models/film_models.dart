@@ -568,6 +568,8 @@ class HistoryItem {
   final double currentTime;
   final double duration;
   final int timeStamp;
+  final String revision;
+  final bool unavailable;
 
   HistoryItem({
     required this.id,
@@ -580,6 +582,8 @@ class HistoryItem {
     this.currentTime = 0,
     this.duration = 0,
     required this.timeStamp,
+    this.revision = '',
+    this.unavailable = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -593,6 +597,8 @@ class HistoryItem {
     'currentTime': currentTime,
     'duration': duration,
     'timeStamp': timeStamp,
+    if (revision.isNotEmpty) 'revision': revision,
+    if (unavailable) 'unavailable': unavailable,
   };
 
   factory HistoryItem.fromJson(Map<String, dynamic> json) {
@@ -607,6 +613,8 @@ class HistoryItem {
       currentTime: (json['currentTime'] as num?)?.toDouble() ?? 0,
       duration: (json['duration'] as num?)?.toDouble() ?? 0,
       timeStamp: (json['timeStamp'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+      revision: '${json['revision'] ?? ''}',
+      unavailable: json['unavailable'] == true,
     );
   }
 }
@@ -624,6 +632,7 @@ class FavoriteItem {
   final String actor;
   final String director;
   final int createdAt;
+  final bool unavailable;
 
   FavoriteItem({
     required this.id,
@@ -637,6 +646,7 @@ class FavoriteItem {
     this.actor = '',
     this.director = '',
     required this.createdAt,
+    this.unavailable = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -651,6 +661,7 @@ class FavoriteItem {
     'actor': actor,
     'director': director,
     'createdAt': createdAt,
+    if (unavailable) 'unavailable': unavailable,
   };
 
   factory FavoriteItem.fromJson(Map<String, dynamic> json) {
@@ -666,6 +677,7 @@ class FavoriteItem {
       actor: '${json['actor'] ?? ''}',
       director: '${json['director'] ?? ''}',
       createdAt: (json['createdAt'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+      unavailable: json['unavailable'] == true,
     );
   }
 }

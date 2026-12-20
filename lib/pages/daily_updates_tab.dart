@@ -262,6 +262,7 @@ class _DailyUpdatesTabState extends State<DailyUpdatesTab> with TickerProviderSt
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Row 1: Title Bar
               Container(
