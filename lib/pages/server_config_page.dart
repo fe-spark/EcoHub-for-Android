@@ -10,6 +10,7 @@ import '../api/http_client.dart';
 import '../api/film_api.dart';
 import '../components/app_icon.dart';
 import '../components/server_history_dialog.dart';
+import '../components/server_migration_tip.dart';
 import 'main_scaffold_page.dart';
 
 const int _maxInlineHistory = 3;
@@ -424,6 +425,7 @@ class _ServerConfigPageState extends State<ServerConfigPage> {
                                         children: [
                                           _formCard(landscape: true),
                                           _quickHistorySection(),
+                                          const ServerMigrationTip(),
                                         ],
                                       ),
                                     ),
@@ -443,6 +445,7 @@ class _ServerConfigPageState extends State<ServerConfigPage> {
                                     children: [
                                       _formCard(landscape: false),
                                       _quickHistorySection(),
+                                      const ServerMigrationTip(),
                                     ],
                                   ),
                                 ),
