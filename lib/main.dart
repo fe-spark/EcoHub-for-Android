@@ -120,13 +120,9 @@ class _EcoHubAppState extends State<EcoHubApp> with WidgetsBindingObserver {
         },
         initialRoute: '/',
         onGenerateRoute: (settings) {
-          Widget page;
-          if (settings.name == '/live_play' && settings.arguments is LivePlayArgs) {
-            page = LivePlayPage(args: settings.arguments as LivePlayArgs);
-            return MaterialPageRoute(settings: settings, builder: (_) => page);
-          }
           final args = settings.arguments as Map<String, dynamic>? ?? {};
 
+          Widget page;
           switch (settings.name) {
             case '/':
               page = const SplashPage();
@@ -166,6 +162,9 @@ class _EcoHubAppState extends State<EcoHubApp> with WidgetsBindingObserver {
                 backgroundColor: AppTheme.bg,
                 body: DailyUpdatesTab(showBack: true),
               );
+              break;
+            case '/live':
+              page = const LivePlayPage();
               break;
             case '/history':
               page = const HistoryPage();

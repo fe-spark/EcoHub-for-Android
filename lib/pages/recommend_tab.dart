@@ -11,7 +11,9 @@ import '../components/empty_state.dart';
 import '../components/film_row.dart';
 import '../components/home_category_capsules.dart';
 import '../components/home_daily_strip.dart';
+import '../components/home_live_fab.dart';
 import '../components/home_banner.dart';
+import '../utils/app_settings_manager.dart';
 import '../utils/app_toast.dart';
 import '../utils/favorite_manager.dart';
 
@@ -318,7 +320,7 @@ class _RecommendTabState extends State<RecommendTab> {
                 children: [
                   Icon(Icons.search_rounded, size: 14, color: Color(0xBFFFFFFF)),
                   SizedBox(width: 6),
-                  Text('搜索', style: TextStyle(fontSize: 12, color: Color(0x8CFFFFFF))),
+                  Text('搜影片', style: TextStyle(fontSize: 12, color: Color(0x8CFFFFFF))),
                 ],
               ),
             ),
@@ -427,6 +429,8 @@ class _RecommendTabState extends State<RecommendTab> {
       );
     }
 
+    final showLiveFab = !_loading && _errorText.isEmpty && (_banners.isNotEmpty || sections.isNotEmpty);
+
     return Stack(
       children: [
         body,
@@ -436,6 +440,17 @@ class _RecommendTabState extends State<RecommendTab> {
           right: 0,
           child: _header(topInset, leftInset, rightInset, wide),
         ),
+        if (showLiveFab)
+          Positioned(
+            right: AppTheme.spaceLg + rightInset,
+            bottom: AppTheme.spaceLg + widget.bottomClearance,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: AppSettingsManager.instance.showHomeLiveFabNotifier,
+              builder: (_, enabled, _) => enabled
+                  ? HomeLiveFab(onTap: () => NavUtil.openLive(context))
+                  : const SizedBox.shrink(),
+            ),
+          ),
       ],
     );
   }

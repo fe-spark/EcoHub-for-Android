@@ -51,6 +51,10 @@ class NavUtil {
     Navigator.pushNamed(context, '/daily_updates');
   }
 
+  static void openLive(BuildContext context) {
+    Navigator.pushNamed(context, '/live');
+  }
+
   static void openFilter(
     BuildContext context,
     String pid, {

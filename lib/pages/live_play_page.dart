@@ -4,47 +4,23 @@ import 'package:flutter/material.dart';
 
 import '../api/http_client.dart';
 import '../common/app_theme.dart';
+import '../components/empty_state.dart';
 import '../components/live/live_channel_panel.dart';
 import '../components/live/live_control_panel.dart';
 import '../components/live/live_feed_controller.dart';
 import '../components/live/live_probe_controller.dart';
 import '../components/live/live_stream_switch.dart';
+import '../components/loading_view.dart';
 import '../components/player/live_play_body.dart';
 import '../components/player/video_player_widget.dart';
 import '../models/live_models.dart';
 import '../utils/app_orientation.dart';
 import '../utils/app_toast.dart';
+import '../utils/source_guard.dart';
 
-/// 二级直播播放页入参（直接复用一级列表快照实现零等待起播）
-class LivePlayArgs {
-  final LiveChannelItem initialChannel;
-  final List<LiveGroupItem> groups;
-  final List<LiveChannelItem> channels;
-  final String activeGroup;
-  final String keyword;
-  final int totalChannels;
-  final int filteredTotal;
-  final int page;
-  final bool hasMore;
-
-  const LivePlayArgs({
-    required this.initialChannel,
-    required this.groups,
-    required this.channels,
-    required this.activeGroup,
-    this.keyword = '',
-    required this.totalChannels,
-    required this.filteredTotal,
-    this.page = 1,
-    this.hasMore = false,
-  });
-}
-
-/// 电视直播二级播放页（复用 PlayPage 风格：退出即销毁播放器与测速任务）
+/// 电视直播二级播放页（进入即加载频道并起播；退出即销毁播放器与测速任务）
 class LivePlayPage extends StatefulWidget {
-  final LivePlayArgs args;
-
-  const LivePlayPage({super.key, required this.args});
+  const LivePlayPage({super.key});
 
   @override
   State<LivePlayPage> createState() => _LivePlayPageState();
@@ -57,7 +33,7 @@ class _LivePlayPageState extends State<LivePlayPage> {
   final GlobalKey _playerKey = GlobalKey();
   final Set<int> _failedStreams = {};
 
-  late LiveChannelItem _activeChannel;
+  LiveChannelItem? _activeChannel;
   int _streamIndex = 0;
   int _reloadToken = 0;
   int _castTrigger = 0;
@@ -70,27 +46,10 @@ class _LivePlayPageState extends State<LivePlayPage> {
   @override
   void initState() {
     super.initState();
-    final a = widget.args;
-    _activeChannel = a.initialChannel;
-    _searchController.text = a.keyword;
-    _feed.seedSnapshot(
-      groups: a.groups,
-      channels: a.channels,
-      activeGroup: a.activeGroup,
-      keyword: a.keyword,
-      totalChannels: a.totalChannels,
-      filteredTotal: a.filteredTotal,
-      page: a.page,
-      hasMore: a.hasMore,
-    );
     _feed.addListener(_onStateChanged);
     _probe.addListener(_onStateChanged);
-
-    if (_probe.preferEnabled && _activeChannel.streams.length > 1) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _startProbe(_activeChannel.streams, forceAutoSelect: false);
-      });
-    }
+    SourceGuard.onReconnect(_onReconnect);
+    _loadInitial();
   }
 
   @override
@@ -101,6 +60,7 @@ class _LivePlayPageState extends State<LivePlayPage> {
     _feed.dispose();
     _probe.removeListener(_onStateChanged);
     _probe.dispose();
+    SourceGuard.offReconnect(_onReconnect);
     if (_isFullscreen) {
       AppOrientation.setFullscreen(false, context: context);
     }
@@ -111,10 +71,42 @@ class _LivePlayPageState extends State<LivePlayPage> {
     if (mounted) setState(() {});
   }
 
+  void _loadInitial() {
+    _feed.loadPage(
+      1,
+      append: false,
+      group: _feed.activeGroup,
+      keyword: '',
+      onApplied: _syncActiveChannelFromPayload,
+    );
+  }
+
+  void _onReconnect() {
+    _activeChannel = null;
+    _lastTrackedKey = '';
+    _probe.resetForChannel();
+    _feed.refresh(onApplied: _syncActiveChannelFromPayload);
+  }
+
+  void _syncActiveChannelFromPayload(LiveChannelsPage data, bool append) {
+    if (append) return;
+    final current = _activeChannel;
+    final matched = current == null
+        ? null
+        : data.channels.where((e) => e.key == current.key).firstOrNull;
+    if (matched != null) {
+      _activeChannel = matched;
+    } else if (current == null && data.channels.isNotEmpty) {
+      _selectChannelInternal(data.channels.first);
+    } else if (data.totalChannels == 0) {
+      _activeChannel = null;
+    }
+  }
+
   LiveStreamItem? get _currentStream {
-    final streams = _activeChannel.streams;
-    if (streams.isEmpty) return null;
-    return (_streamIndex >= 0 && _streamIndex < streams.length) ? streams[_streamIndex] : streams.first;
+    final ch = _activeChannel;
+    if (ch == null || ch.streams.isEmpty) return null;
+    return (_streamIndex >= 0 && _streamIndex < ch.streams.length) ? ch.streams[_streamIndex] : ch.streams.first;
   }
 
   void _setFullscreen(bool full, {bool isPortrait = false}) {
@@ -123,8 +115,12 @@ class _LivePlayPageState extends State<LivePlayPage> {
     AppOrientation.setFullscreen(full, isPortraitVideo: isPortrait, context: context);
   }
 
-  void _popWithLastKey() {
-    Navigator.pop(context, _activeChannel.key);
+  void _handleBack() {
+    if (_isFullscreen) {
+      _setFullscreen(false);
+    } else {
+      Navigator.pop(context);
+    }
   }
 
   void _startProbe(List<LiveStreamItem> streams, {bool forceAutoSelect = false}) {
@@ -144,25 +140,30 @@ class _LivePlayPageState extends State<LivePlayPage> {
     );
   }
 
-  void _selectChannel(LiveChannelItem ch) {
-    if (_activeChannel.key == ch.key) return;
+  void _selectChannelInternal(LiveChannelItem ch) {
     _failedStreams.clear();
     _probe.resetForChannel();
-    setState(() {
-      _activeChannel = ch;
-      _streamIndex = 0;
-      _reloadToken++;
-    });
+    _activeChannel = ch;
+    _streamIndex = 0;
+    _reloadToken++;
     if (_probe.preferEnabled && ch.streams.length > 1) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _activeChannel.key == ch.key) {
+        if (mounted && _activeChannel?.key == ch.key) {
           _startProbe(ch.streams, forceAutoSelect: false);
         }
       });
     }
   }
 
-  int get _activeListIndex => _feed.channels.indexWhere((e) => e.key == _activeChannel.key);
+  void _selectChannel(LiveChannelItem ch) {
+    if (_activeChannel?.key == ch.key) return;
+    setState(() => _selectChannelInternal(ch));
+  }
+
+  int get _activeListIndex {
+    final key = _activeChannel?.key ?? '';
+    return _feed.channels.indexWhere((e) => e.key == key);
+  }
 
   void _prevChannel() {
     final idx = _activeListIndex;
@@ -181,15 +182,24 @@ class _LivePlayPageState extends State<LivePlayPage> {
 
   void _selectGroup(String group) {
     if (_feed.activeGroup == group) return;
-    final focusPlaying = group == LiveFeedController.allGroupKey || _activeChannel.groupName == group;
+    final ch = _activeChannel;
+    final focusPlaying = ch != null && (group == LiveFeedController.allGroupKey || ch.groupName == group);
     final keyword = _feed.debouncedKeyword;
     _feed.setActiveGroup(group);
-    _feed.loadPage(1, append: false, group: group, keyword: keyword).then((ok) {
-      if (!mounted || !ok || !focusPlaying) return;
-      _feed.ensureChannelLoaded(targetKey: _activeChannel.key, group: group, keyword: keyword).then((_) {
-        if (mounted) setState(() => _channelFocusToken++);
-      });
-    });
+    _feed
+        .loadPage(
+          1,
+          append: false,
+          group: group,
+          keyword: keyword,
+          onApplied: _syncActiveChannelFromPayload,
+        )
+        .then((ok) {
+          if (!mounted || !ok || !focusPlaying || _activeChannel == null) return;
+          _feed.ensureChannelLoaded(targetKey: _activeChannel!.key, group: group, keyword: keyword).then((_) {
+            if (mounted) setState(() => _channelFocusToken++);
+          });
+        });
   }
 
   void _onKeywordChange(String value) {
@@ -199,16 +209,22 @@ class _LivePlayPageState extends State<LivePlayPage> {
       final kw = value.trim();
       if (!mounted || kw == _feed.debouncedKeyword) return;
       _feed.setDebouncedKeyword(kw);
-      _feed.loadPage(1, append: false, group: _feed.activeGroup, keyword: kw);
+      _feed.loadPage(
+        1,
+        append: false,
+        group: _feed.activeGroup,
+        keyword: kw,
+        onApplied: _syncActiveChannelFromPayload,
+      );
     });
   }
 
   void _handleStreamError(String _) {
-    final streams = _activeChannel.streams;
-    if (streams.length <= 1) return;
+    final ch = _activeChannel;
+    if (ch == null || ch.streams.length <= 1) return;
     _failedStreams.add(_streamIndex);
     final nextIdx = pickNextFallbackStreamIndex(
-      streamCount: streams.length,
+      streamCount: ch.streams.length,
       currentIndex: _streamIndex,
       bestIndex: _probe.bestIndex,
       probeByIndex: _probe.probeByIndex,
@@ -227,12 +243,48 @@ class _LivePlayPageState extends State<LivePlayPage> {
 
   void _handlePlayStart() {
     _probe.markPlaying();
-    if (_lastTrackedKey == _activeChannel.key) return;
-    _lastTrackedKey = _activeChannel.key;
-    HttpClient.instance.trackView('live', _activeChannel.name, '/live', '', _activeChannel.groupName, _activeChannel.name);
+    final ch = _activeChannel;
+    if (ch == null || _lastTrackedKey == ch.key) return;
+    _lastTrackedKey = ch.key;
+    HttpClient.instance.trackView('live', ch.name, '/live', '', ch.groupName, ch.name);
+  }
+
+  Future<void> _handleRefresh() => _feed.refresh(onApplied: _syncActiveChannelFromPayload);
+
+  Widget _buildStateScaffold(double topInset, Widget body) {
+    return Scaffold(
+      backgroundColor: AppTheme.bg,
+      body: Padding(
+        padding: EdgeInsets.only(top: topInset),
+        child: Column(
+          children: [
+            SizedBox(
+              height: 46,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 4, right: AppTheme.spaceLg),
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: AppTheme.textPrimary),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                    const Text(
+                      '电视直播',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(child: body),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildPlayer(EdgeInsets viewPadding) {
+    final ch = _activeChannel;
     final idx = _activeListIndex;
     final canPrev = idx > 0;
     final canNext = _feed.channels.isNotEmpty && (idx < 0 || idx < _feed.channels.length - 1);
@@ -240,7 +292,7 @@ class _LivePlayPageState extends State<LivePlayPage> {
     return VideoPlayerWidget(
       key: _playerKey,
       videoUrl: _currentStream?.url ?? '',
-      title: _activeChannel.name,
+      title: ch?.name ?? '电视直播',
       isLive: true,
       allowDanmaku: false,
       allowAdFilter: false,
@@ -255,13 +307,7 @@ class _LivePlayPageState extends State<LivePlayPage> {
       leftInset: _isFullscreen ? viewPadding.left : 0,
       rightInset: _isFullscreen ? viewPadding.right : 0,
       bottomInset: _isFullscreen ? viewPadding.bottom : 0,
-      onBack: () {
-        if (_isFullscreen) {
-          _setFullscreen(false);
-        } else {
-          _popWithLastKey();
-        }
-      },
+      onBack: _handleBack,
       onPrev: canPrev ? _prevChannel : null,
       onNext: canNext ? _nextChannel : null,
       onFullscreenChange: _setFullscreen,
@@ -283,6 +329,37 @@ class _LivePlayPageState extends State<LivePlayPage> {
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final viewPadding = media.viewPadding;
+
+    if (_feed.loading && _feed.totalChannels == 0) {
+      return _buildStateScaffold(viewPadding.top, const LoadingView(label: '正在加载直播频道'));
+    }
+    if (_feed.errorText.isNotEmpty && _feed.totalChannels == 0) {
+      return _buildStateScaffold(
+        viewPadding.top,
+        Center(
+          child: EmptyState(
+            title: '直播加载失败',
+            subtitle: _feed.errorText,
+            icon: Icons.live_tv_rounded,
+            action: ElevatedButton(onPressed: _handleRefresh, child: const Text('重试')),
+          ),
+        ),
+      );
+    }
+    if (_feed.totalChannels == 0) {
+      return _buildStateScaffold(
+        viewPadding.top,
+        Center(
+          child: EmptyState(
+            title: '暂无可用直播频道',
+            subtitle: '请先在站点后台配置并启用直播源',
+            icon: Icons.live_tv_rounded,
+            action: ElevatedButton(onPressed: _handleRefresh, child: const Text('刷新')),
+          ),
+        ),
+      );
+    }
+
     final isLandscape = media.size.width > media.size.height && media.size.height > 0;
     final idx = _activeListIndex;
     final canPrev = idx > 0;
@@ -316,13 +393,14 @@ class _LivePlayPageState extends State<LivePlayPage> {
       },
       onTogglePrefer: (next) {
         _probe.setPreferEnabled(next);
-        if (next && _activeChannel.streams.length > 1) {
-          _startProbe(_activeChannel.streams, forceAutoSelect: true);
+        if (next && _activeChannel != null && _activeChannel!.streams.length > 1) {
+          _startProbe(_activeChannel!.streams, forceAutoSelect: true);
         }
       },
       onManualProbe: () {
+        if (_activeChannel == null) return;
         _failedStreams.clear();
-        _startProbe(_activeChannel.streams, forceAutoSelect: _probe.preferEnabled);
+        _startProbe(_activeChannel!.streams, forceAutoSelect: _probe.preferEnabled);
       },
     );
 
@@ -330,7 +408,7 @@ class _LivePlayPageState extends State<LivePlayPage> {
       groups: _feed.groups,
       activeGroup: _feed.activeGroup,
       channels: _feed.channels,
-      activeChannelKey: _activeChannel.key,
+      activeChannelKey: _activeChannel?.key ?? '',
       searchController: _searchController,
       totalChannels: _feed.totalChannels,
       filteredTotal: _feed.filteredTotal,
@@ -343,7 +421,7 @@ class _LivePlayPageState extends State<LivePlayPage> {
       onSelectGroup: _selectGroup,
       onKeywordChange: _onKeywordChange,
       onSelectChannel: _selectChannel,
-      onRefresh: () => _feed.refresh(),
+      onRefresh: _handleRefresh,
       onLoadMore: () => _feed.loadPage(
         _feed.page + 1,
         append: true,
@@ -355,14 +433,9 @@ class _LivePlayPageState extends State<LivePlayPage> {
     final player = _buildPlayer(viewPadding);
 
     return PopScope(
-      canPop: false,
+      canPop: !_isFullscreen,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        if (_isFullscreen) {
-          _setFullscreen(false);
-        } else {
-          _popWithLastKey();
-        }
+        if (!didPop && _isFullscreen) _setFullscreen(false);
       },
       child: Scaffold(
         backgroundColor: _isFullscreen ? Colors.black : AppTheme.bg,

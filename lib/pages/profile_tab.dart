@@ -250,7 +250,7 @@ class _ProfileTabState extends State<ProfileTab> {
         ? ((_user?.email.isNotEmpty == true && _user!.email != label)
             ? _user!.email
             : ((_user?.userName.isNotEmpty == true && _user!.userName != label) ? _user!.userName : ''))
-        : '登录后可访问私有站点';
+        : '同步当前源收藏与历史';
     final initial = label.isNotEmpty ? label.characters.first.toUpperCase() : 'U';
 
     return Container(
@@ -405,6 +405,12 @@ class _ProfileTabState extends State<ProfileTab> {
                     clipBehavior: Clip.antiAlias,
                     child: Column(
                       children: [
+                        _buildMenuRow(
+                          icon: Icons.live_tv_rounded,
+                          title: '电视直播',
+                          onTap: () => NavUtil.openLive(context),
+                        ),
+                        _menuLine(),
                         _buildMenuRow(
                           icon: Icons.play_circle_fill_rounded,
                           title: '自定义播放',

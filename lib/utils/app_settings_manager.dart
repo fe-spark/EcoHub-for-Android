@@ -9,6 +9,7 @@ class AppSettingsManager {
   static const String keyPipAutoStart = 'setting_pip_auto_start';
   static const String keyDanmakuEnabled = 'setting_danmaku_enabled';
   static const String keyAdFilterEnabled = 'setting_ad_filter_enabled';
+  static const String keyShowHomeLiveFab = 'setting_show_home_live_fab';
   static const String keyDanmakuOpacity = 'setting_danmaku_opacity';
   static const String keyDanmakuFontSize = 'setting_danmaku_font_size';
   static const String keyDanmakuSpeed = 'setting_danmaku_speed';
@@ -29,6 +30,7 @@ class AppSettingsManager {
   final ValueNotifier<bool> pipAutoStartNotifier = ValueNotifier<bool>(true);
   final ValueNotifier<bool> danmakuEnabledNotifier = ValueNotifier<bool>(true);
   final ValueNotifier<bool> adFilterEnabledNotifier = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> showHomeLiveFabNotifier = ValueNotifier<bool>(true);
   final ValueNotifier<double> danmakuOpacityNotifier = ValueNotifier<double>(defaultDanmakuOpacity);
   final ValueNotifier<double> danmakuFontSizeNotifier = ValueNotifier<double>(defaultDanmakuFontSize);
   final ValueNotifier<double> danmakuSpeedNotifier = ValueNotifier<double>(defaultDanmakuSpeed);
@@ -39,6 +41,7 @@ class AppSettingsManager {
   bool get pipAutoStart => pipAutoStartNotifier.value;
   bool get danmakuEnabled => danmakuEnabledNotifier.value;
   bool get adFilterEnabled => adFilterEnabledNotifier.value;
+  bool get showHomeLiveFab => showHomeLiveFabNotifier.value;
   double get danmakuOpacity => danmakuOpacityNotifier.value;
   double get danmakuFontSize => danmakuFontSizeNotifier.value;
   double get danmakuSpeed => danmakuSpeedNotifier.value;
@@ -51,6 +54,7 @@ class AppSettingsManager {
     pipAutoStartNotifier.value = prefs.getBool(keyPipAutoStart) ?? true;
     danmakuEnabledNotifier.value = prefs.getBool(keyDanmakuEnabled) ?? true;
     adFilterEnabledNotifier.value = prefs.getBool(keyAdFilterEnabled) ?? false;
+    showHomeLiveFabNotifier.value = prefs.getBool(keyShowHomeLiveFab) ?? true;
     danmakuOpacityNotifier.value = (prefs.getDouble(keyDanmakuOpacity) ?? defaultDanmakuOpacity).clamp(0.2, 1.0);
     danmakuFontSizeNotifier.value = (prefs.getDouble(keyDanmakuFontSize) ?? defaultDanmakuFontSize).clamp(11.0, 20.0);
     final sp = prefs.getDouble(keyDanmakuSpeed) ?? defaultDanmakuSpeed;
@@ -81,6 +85,12 @@ class AppSettingsManager {
     adFilterEnabledNotifier.value = value;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(keyAdFilterEnabled, value);
+  }
+
+  Future<void> setShowHomeLiveFab(bool value) async {
+    showHomeLiveFabNotifier.value = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(keyShowHomeLiveFab, value);
   }
 
   Future<void> setDanmakuOpacity(double value) async {

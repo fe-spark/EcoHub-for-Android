@@ -57,12 +57,21 @@ class LiveChannelPanel extends StatefulWidget {
 class _LiveChannelPanelState extends State<LiveChannelPanel> {
   final ScrollController _groupScroller = ScrollController();
   final ScrollController _listScroller = ScrollController();
+  final FocusNode _searchFocus = FocusNode();
   final Map<String, GlobalKey> _groupKeys = {};
+  bool _searchFocused = false;
 
   @override
   void initState() {
     super.initState();
+    _searchFocus.addListener(_onSearchFocusChange);
     WidgetsBinding.instance.addPostFrameCallback((_) => _focusActiveGroup(false));
+  }
+
+  void _onSearchFocusChange() {
+    if (mounted && _searchFocused != _searchFocus.hasFocus) {
+      setState(() => _searchFocused = _searchFocus.hasFocus);
+    }
   }
 
   @override
@@ -78,6 +87,8 @@ class _LiveChannelPanelState extends State<LiveChannelPanel> {
 
   @override
   void dispose() {
+    _searchFocus.removeListener(_onSearchFocusChange);
+    _searchFocus.dispose();
     _groupScroller.dispose();
     _listScroller.dispose();
     super.dispose();
@@ -120,56 +131,63 @@ class _LiveChannelPanelState extends State<LiveChannelPanel> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(AppTheme.spaceLg, 10, AppTheme.spaceLg, 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: Container(
-                  height: 36,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: AppTheme.bgCard,
-                    borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-                    border: Border.all(color: AppTheme.border, width: 0.6),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.search_rounded, size: 16, color: AppTheme.textMuted),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: TextField(
-                          controller: widget.searchController,
-                          onChanged: widget.onKeywordChange,
-                          style: const TextStyle(fontSize: 13, color: AppTheme.textPrimary),
-                          decoration: const InputDecoration(
-                            hintText: '搜索频道名或分组',
-                            hintStyle: TextStyle(fontSize: 12.5, color: AppTheme.textMuted),
-                            border: InputBorder.none,
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                      if (widget.searchController.text.isNotEmpty)
-                        GestureDetector(
-                          onTap: () {
-                            widget.searchController.clear();
-                            widget.onKeywordChange('');
-                          },
-                          child: const Icon(Icons.close_rounded, size: 15, color: AppTheme.textMuted),
-                        ),
-                    ],
+          padding: const EdgeInsets.fromLTRB(AppTheme.spaceLg, 8, AppTheme.spaceLg, 10),
+          child: Container(
+            height: 40,
+            padding: const EdgeInsets.only(left: 13, right: 6),
+            decoration: BoxDecoration(
+              color: AppTheme.bgCard,
+              borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+              border: Border.all(
+                color: _searchFocused ? AppTheme.accent.withValues(alpha: 0.55) : AppTheme.border,
+                width: _searchFocused ? 0.9 : 0.6,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.search_rounded,
+                  size: 17,
+                  color: _searchFocused ? AppTheme.accent : AppTheme.textMuted,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: widget.searchController,
+                    focusNode: _searchFocus,
+                    onChanged: widget.onKeywordChange,
+                    textInputAction: TextInputAction.search,
+                    textAlignVertical: TextAlignVertical.center,
+                    cursorColor: AppTheme.accent,
+                    style: const TextStyle(fontSize: 13.5, color: AppTheme.textPrimary),
+                    decoration: const InputDecoration(
+                      hintText: '搜索频道名或分组',
+                      hintStyle: TextStyle(fontSize: 13, color: AppTheme.textMuted),
+                      border: InputBorder.none,
+                      isCollapsed: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '${widget.filteredTotal}/${widget.totalChannels}',
-                style: const TextStyle(fontSize: 11.5, color: AppTheme.textMuted),
-              ),
-            ],
+                if (widget.searchController.text.isNotEmpty)
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      widget.searchController.clear();
+                      widget.onKeywordChange('');
+                      _searchFocus.unfocus();
+                    },
+                    child: const SizedBox(
+                      width: 30,
+                      height: 30,
+                      child: Icon(Icons.cancel_rounded, size: 17, color: AppTheme.textMuted),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
-        if (widget.groups.isNotEmpty)
+        if (widget.groups.isNotEmpty) ...[
           SizedBox(
             width: double.infinity,
             height: 32,
@@ -189,7 +207,8 @@ class _LiveChannelPanelState extends State<LiveChannelPanel> {
               ),
             ),
           ),
-        const SizedBox(height: 8),
+          const SizedBox(height: 8),
+        ],
         Expanded(
           child: _buildChannelBody(context),
         ),

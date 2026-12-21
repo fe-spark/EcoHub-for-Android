@@ -8,7 +8,6 @@ import '../models/film_models.dart';
 import '../utils/app_toast.dart';
 import '../utils/breakpoint.dart';
 import '../utils/favorite_manager.dart';
-import '../utils/nav_util.dart';
 import '../utils/source_guard.dart';
 
 class _ChartTabGroup {
@@ -33,14 +32,12 @@ class _ChartTabGroup {
 
 /// 榜单 Tab（按具体榜单胶囊切换焦点，统一呈现 Top 3 突出与后续紧凑排行）
 class ChartsTab extends StatefulWidget {
-  final VoidCallback? onOpenSearch;
   final ValueChanged<int>? onOpenLibrary;
   final double bottomClearance;
   final Future<HomeData> Function()? homeLoader;
 
   const ChartsTab({
     super.key,
-    this.onOpenSearch,
     this.onOpenLibrary,
     this.bottomClearance = 0,
     this.homeLoader,
@@ -233,28 +230,6 @@ class _ChartsTabState extends State<ChartsTab> {
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
                             color: AppTheme.textPrimary,
-                          ),
-                        ),
-                      ),
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          if (widget.onOpenSearch != null) {
-                            widget.onOpenSearch!();
-                          } else {
-                            NavUtil.openSearch(context);
-                          }
-                        },
-                        child: Semantics(
-                          button: true,
-                          label: '搜索',
-                          child: const SizedBox(
-                            width: 36,
-                            height: 36,
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: Icon(Icons.search_rounded, size: 21, color: Color(0xD9FFFFFF)),
-                            ),
                           ),
                         ),
                       ),

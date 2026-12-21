@@ -74,30 +74,6 @@ class LiveFeedController extends ChangeNotifier {
     _queryCache.clear();
   }
 
-  /// 用一级列表已有快照初始化，避免二级播放页重复请求首屏
-  void seedSnapshot({
-    required List<LiveGroupItem> groups,
-    required List<LiveChannelItem> channels,
-    required String activeGroup,
-    required String keyword,
-    required int totalChannels,
-    required int filteredTotal,
-    required int page,
-    required bool hasMore,
-  }) {
-    _groups = groups;
-    _channels = channels;
-    _activeGroup = activeGroup;
-    _debouncedKeyword = keyword;
-    _totalChannels = totalChannels;
-    _filteredTotal = filteredTotal;
-    _page = page;
-    _hasMore = hasMore;
-    _loading = false;
-    _loadingMore = false;
-    _errorText = '';
-  }
-
   void setActiveGroup(String group) {
     _activeGroup = group;
     _notify();

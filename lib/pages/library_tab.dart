@@ -271,7 +271,7 @@ class _LibraryTabState extends State<LibraryTab> {
                         },
                         child: Semantics(
                           button: true,
-                          label: '搜索',
+                          label: '搜影片',
                           child: const SizedBox(
                             width: 36,
                             height: 36,

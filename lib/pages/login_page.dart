@@ -284,17 +284,20 @@ class _LoginPageState extends State<LoginPage> {
           const SizedBox(height: 8),
           Container(
             height: inputH,
+            alignment: Alignment.centerLeft,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(color: AppTheme.bgCard, borderRadius: BorderRadius.circular(AppTheme.radiusMd)),
             child: TextField(
               controller: _userController,
+              textAlignVertical: TextAlignVertical.center,
               style: const TextStyle(fontSize: 14, color: AppTheme.textPrimary),
               cursorColor: AppTheme.accent,
               decoration: const InputDecoration(
                 hintText: '请输入账号或邮箱',
                 hintStyle: TextStyle(fontSize: 14, color: AppTheme.textMuted),
                 border: InputBorder.none,
-                isDense: true,
+                isCollapsed: true,
+                contentPadding: EdgeInsets.zero,
               ),
               textInputAction: TextInputAction.next,
             ),
@@ -312,13 +315,15 @@ class _LoginPageState extends State<LoginPage> {
                   child: TextField(
                     controller: _passwordController,
                     obscureText: _obscurePassword,
+                    textAlignVertical: TextAlignVertical.center,
                     style: const TextStyle(fontSize: 14, color: AppTheme.textPrimary),
                     cursorColor: AppTheme.accent,
                     decoration: const InputDecoration(
                       hintText: '请输入密码',
                       hintStyle: TextStyle(fontSize: 14, color: AppTheme.textMuted),
                       border: InputBorder.none,
-                      isDense: true,
+                      isCollapsed: true,
+                      contentPadding: EdgeInsets.zero,
                     ),
                     textInputAction: TextInputAction.done,
                     onSubmitted: (_) => _submit(),

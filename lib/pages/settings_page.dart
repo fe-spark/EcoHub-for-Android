@@ -288,22 +288,38 @@ class _SettingsPageState extends State<SettingsPage> {
 
                         // 2. 通用设置分类
                         _sectionTitle('通用'),
-                        Container(
-                          decoration: BoxDecoration(
-                            color: AppTheme.bgElevated,
-                            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.08),
-                              width: 0.5,
-                            ),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: _buildActionRow(
-                            title: '清理本地缓存',
-                            subtitle: '清理图片与临时网络数据',
-                            extra: _cacheSize,
-                            onTap: _handleClearCache,
-                          ),
+                        ValueListenableBuilder<bool>(
+                          valueListenable: AppSettingsManager.instance.showHomeLiveFabNotifier,
+                          builder: (context, showHomeLiveFab, _) {
+                            return Container(
+                              decoration: BoxDecoration(
+                                color: AppTheme.bgElevated,
+                                borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.08),
+                                  width: 0.5,
+                                ),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(
+                                children: [
+                                  _buildSwitchRow(
+                                    title: '推荐页显示直播入口',
+                                    subtitle: '在推荐页右下角展示悬浮直播按钮',
+                                    value: showHomeLiveFab,
+                                    onChanged: (v) => AppSettingsManager.instance.setShowHomeLiveFab(v),
+                                  ),
+                                  _cardDivider(),
+                                  _buildActionRow(
+                                    title: '清理本地缓存',
+                                    subtitle: '清理图片与临时网络数据',
+                                    extra: _cacheSize,
+                                    onTap: _handleClearCache,
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
                         ),
                       ],
                     ),

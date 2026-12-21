@@ -13,11 +13,10 @@ import '../components/loading_view.dart';
 import 'recommend_tab.dart';
 import 'charts_tab.dart';
 import 'library_tab.dart';
-import 'live_tab.dart';
 import 'profile_tab.dart';
 
 /// 主框架一级 Tab 标识
-enum MainTabId { recommend, charts, library, live, profile }
+enum MainTabId { recommend, charts, library, profile }
 
 /// 主框架脚手架页面
 class MainScaffoldPage extends StatefulWidget {
@@ -243,7 +242,6 @@ class _MainScaffoldPageState extends State<MainScaffoldPage> with WidgetsBinding
                       const SizedBox.shrink(),
                     if (_mountedTabs.contains(MainTabId.charts))
                       ChartsTab(
-                        onOpenSearch: () => Navigator.pushNamed(context, '/search'),
                         onOpenLibrary: (pid) => _openLibrary(pid),
                       )
                     else
@@ -255,10 +253,6 @@ class _MainScaffoldPageState extends State<MainScaffoldPage> with WidgetsBinding
                         targetToken: _libraryTargetToken,
                         onOpenSearch: () => Navigator.pushNamed(context, '/search'),
                       )
-                    else
-                      const SizedBox.shrink(),
-                    if (_mountedTabs.contains(MainTabId.live))
-                      const LiveTab()
                     else
                       const SizedBox.shrink(),
                     if (_mountedTabs.contains(MainTabId.profile))
@@ -291,11 +285,6 @@ class _MainScaffoldPageState extends State<MainScaffoldPage> with WidgetsBinding
                     icon: Icon(Icons.video_library_outlined),
                     activeIcon: Icon(Icons.video_library_rounded),
                     label: '片库',
-                  ),
-                  const BottomNavigationBarItem(
-                    icon: Icon(Icons.live_tv_outlined),
-                    activeIcon: Icon(Icons.live_tv_rounded),
-                    label: '直播',
                   ),
                   BottomNavigationBarItem(
                     icon: Stack(
