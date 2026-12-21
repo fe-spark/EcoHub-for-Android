@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../common/app_theme.dart';
+import '../utils/app_toast.dart';
 import '../utils/server_config_manager.dart';
 import '../utils/source_guard.dart';
 import '../utils/site_heartbeat.dart';
@@ -122,7 +123,7 @@ class _ServerConfigPageState extends State<ServerConfigPage> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    AppToast.show(context, message);
   }
 
   void _onReconnectBack() {

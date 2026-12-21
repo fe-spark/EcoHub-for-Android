@@ -5,6 +5,7 @@ import '../components/page_header.dart';
 import '../components/player/video_player_widget.dart';
 import '../utils/breakpoint.dart';
 import '../utils/app_orientation.dart';
+import '../utils/app_toast.dart';
 import '../utils/clipboard_sniffer.dart';
 import '../services/pip_manager.dart';
 
@@ -70,7 +71,7 @@ class _CustomPlayerPageState extends State<CustomPlayerPage> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    AppToast.show(context, message);
   }
 
   void _play() {

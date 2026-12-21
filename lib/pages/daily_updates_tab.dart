@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../common/app_theme.dart';
 import '../models/film_models.dart';
 import '../api/film_api.dart';
+import '../utils/app_toast.dart';
 import '../utils/source_guard.dart';
 import '../utils/breakpoint.dart';
 import '../components/loading_view.dart';
@@ -80,13 +81,7 @@ class _DailyUpdatesTabState extends State<DailyUpdatesTab> with TickerProviderSt
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: const Duration(milliseconds: 1400),
-      ),
-    );
+    AppToast.show(context, message, duration: const Duration(milliseconds: 1400));
   }
 
   Future<void> _loadMeta({bool fromPull = false}) async {

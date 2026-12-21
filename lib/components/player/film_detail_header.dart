@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../common/app_theme.dart';
 import '../../models/film_models.dart';
+import '../../utils/app_toast.dart';
 import '../../utils/favorite_manager.dart';
 import '../../utils/format_util.dart';
 import '../film_detail_dialog.dart';
@@ -153,14 +154,10 @@ class _FilmDetailHeaderState extends State<FilmDetailHeader> {
       ));
       if (!mounted) return;
       setState(() => _isFav = next);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(next ? '已加入收藏' : '已取消收藏')),
-      );
+      AppToast.show(context, next ? '已加入收藏' : '已取消收藏');
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('收藏更新失败，请稍后重试')),
-      );
+      AppToast.show(context, '收藏更新失败，请稍后重试');
     }
   }
 

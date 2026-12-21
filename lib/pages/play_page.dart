@@ -7,6 +7,7 @@ import '../api/film_api.dart';
 import '../api/http_client.dart';
 import '../utils/history_manager.dart';
 import '../utils/app_orientation.dart';
+import '../utils/app_toast.dart';
 import '../utils/play_resume.dart';
 import '../utils/server_config_manager.dart';
 import '../utils/source_guard.dart';
@@ -146,13 +147,7 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
     if (!mounted || !_canDanmaku) return;
     final next = !AppSettingsManager.instance.danmakuEnabled;
     AppSettingsManager.instance.setDanmakuEnabled(next);
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(next ? '已开启弹幕' : '已关闭弹幕'),
-        duration: const Duration(milliseconds: 1500),
-      ),
-    );
+    AppToast.show(context, next ? '已开启弹幕' : '已关闭弹幕', duration: const Duration(milliseconds: 1500));
   }
 
   void _openDanmakuSheet() {
@@ -285,7 +280,7 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
         if (_name.isEmpty) {
           _errorText = '$e';
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+          AppToast.show(context, '$e');
         }
       });
     }
@@ -387,7 +382,7 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
 
   void _playPrev() {
     if (!_hasPrev()) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已经是第一集了')));
+      AppToast.show(context, '已经是第一集了');
       return;
     }
     _selectEpisode(_playingSourceId, _episodeIndex - 1);
@@ -395,7 +390,7 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
 
   void _playNext() {
     if (!_hasNext()) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已经是最后一集了')));
+      AppToast.show(context, '已经是最后一集了');
       return;
     }
     _selectEpisode(_playingSourceId, _episodeIndex + 1);

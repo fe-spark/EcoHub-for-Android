@@ -157,7 +157,6 @@ class _ChartsTabState extends State<ChartsTab> {
       _fetchLock = false;
     }
     if (showHint && ok && mounted) {
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
       AppToast.show(context, '已更新', duration: const Duration(milliseconds: 1200));
     }
   }

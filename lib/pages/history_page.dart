@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../common/app_theme.dart';
 import '../models/film_models.dart';
+import '../utils/app_toast.dart';
 import '../utils/format_util.dart';
 import '../utils/history_manager.dart';
 import '../utils/server_config_manager.dart';
@@ -51,9 +52,7 @@ class _HistoryPageState extends State<HistoryPage> {
     } catch (_) {
       if (mounted) {
         setState(() => _loading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('读取观看历史失败，请稍后重试')),
-        );
+        AppToast.show(context, '读取观看历史失败，请稍后重试');
       }
     }
   }
@@ -77,15 +76,11 @@ class _HistoryPageState extends State<HistoryPage> {
                 await HistoryManager.clear();
                 await _reload();
                 if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('已清空观看历史')),
-                  );
+                  AppToast.show(context, '已清空观看历史');
                 }
               } catch (_) {
                 if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('清空观看历史失败，请稍后重试')),
-                  );
+                  AppToast.show(context, '清空观看历史失败，请稍后重试');
                 }
               }
             },
@@ -116,9 +111,7 @@ class _HistoryPageState extends State<HistoryPage> {
                 await _reload();
               } catch (_) {
                 if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('删除记录失败，请稍后重试')),
-                  );
+                  AppToast.show(context, '删除记录失败，请稍后重试');
                 }
               }
             },
@@ -131,9 +124,7 @@ class _HistoryPageState extends State<HistoryPage> {
 
   void _openPlay(HistoryItem item) {
     if (item.unavailable) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('影片已下架')),
-      );
+      AppToast.show(context, '影片已下架');
       return;
     }
     NavUtil.openPlay(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../common/app_theme.dart';
 import '../models/film_models.dart';
+import '../utils/app_toast.dart';
 import '../utils/breakpoint.dart';
 import '../utils/format_util.dart';
 import '../utils/favorite_manager.dart';
@@ -82,7 +83,7 @@ class _FavoritePageState extends State<FavoritePage> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    AppToast.show(context, message);
   }
 
   void _confirmClear() {

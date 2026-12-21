@@ -3,6 +3,7 @@ import '../common/app_theme.dart';
 import '../models/film_models.dart';
 import '../api/film_api.dart';
 import '../api/http_client.dart';
+import '../utils/app_toast.dart';
 import '../utils/search_history_manager.dart';
 import '../utils/source_guard.dart';
 import '../utils/favorite_manager.dart';
@@ -141,9 +142,7 @@ class _SearchPageState extends State<SearchPage> {
               await SearchHistoryManager.clear();
               await _loadHistory();
               if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('已清空搜索历史')),
-                );
+                AppToast.show(context, '已清空搜索历史');
               }
             },
             child: const Text('清空', style: TextStyle(color: AppTheme.danger, fontWeight: FontWeight.bold)),
@@ -211,9 +210,7 @@ class _SearchPageState extends State<SearchPage> {
     final kw = _inputController.text.trim();
     if (kw.isEmpty) {
       if (reset) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('请输入搜索关键词')),
-        );
+        AppToast.show(context, '请输入搜索关键词');
       }
       return;
     }

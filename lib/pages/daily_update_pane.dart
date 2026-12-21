@@ -6,6 +6,7 @@ import '../components/film_card.dart';
 import '../components/loading_view.dart';
 import '../components/empty_state.dart';
 import '../components/scroll_fab.dart';
+import '../utils/app_toast.dart';
 import '../utils/breakpoint.dart';
 
 const int _pageSize = 21;
@@ -110,13 +111,7 @@ class _DailyUpdatePaneState extends State<DailyUpdatePane> with AutomaticKeepAli
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: const Duration(milliseconds: 1400),
-      ),
-    );
+    AppToast.show(context, message, duration: const Duration(milliseconds: 1400));
   }
 
   void _onScroll() {

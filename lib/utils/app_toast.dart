@@ -3,9 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
-import '../common/app_theme.dart';
-
-/// 全局轻量悬浮 Toast（对齐鸿蒙端 `AppToast.ets`，自动避让底部 TabBar）
+/// 全局轻量悬浮 Toast（屏幕顶部安全区域内居中显示）
 class AppToast {
   static OverlayEntry? _entry;
   static Timer? _timer;
@@ -28,14 +26,13 @@ class AppToast {
     if (overlay == null) return;
 
     dismiss();
-    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
-    final bottom = bottomInset + AppTheme.tabHeight + 16;
+    final topInset = MediaQuery.viewPaddingOf(context).top;
 
     final entry = OverlayEntry(
       builder: (_) => Positioned(
         left: 24,
         right: 24,
-        bottom: bottom,
+        top: topInset + 12,
         child: IgnorePointer(
           child: Center(
             child: _ToastBubble(message: text),
@@ -77,7 +74,7 @@ class _ToastBubbleState extends State<_ToastBubble> {
       child: AnimatedSlide(
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
-        offset: _visible ? Offset.zero : const Offset(0, 0.25),
+        offset: _visible ? Offset.zero : const Offset(0, -0.25),
         child: Material(
           color: Colors.transparent,
           child: DecoratedBox(

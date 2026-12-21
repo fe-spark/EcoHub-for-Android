@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../common/app_theme.dart';
+import '../utils/app_toast.dart';
 import '../utils/format_util.dart';
 import '../utils/favorite_manager.dart';
 import '../utils/history_manager.dart';
@@ -101,7 +102,7 @@ class _LoginPageState extends State<LoginPage> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    AppToast.show(context, message);
   }
 
   void _onLockedBack() {

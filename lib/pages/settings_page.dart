@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../common/app_theme.dart';
 import '../components/page_header.dart';
 import '../utils/app_settings_manager.dart';
+import '../utils/app_toast.dart';
 
 /// 设置页面，全量对齐 OHOS `SettingsPage.ets`
 class SettingsPage extends StatefulWidget {
@@ -61,12 +62,7 @@ class _SettingsPageState extends State<SettingsPage> {
               await AppSettingsManager.instance.clearCache();
               await _refreshCacheSize();
               if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('缓存已清理'),
-                  duration: Duration(milliseconds: 1500),
-                ),
-              );
+              AppToast.show(context, '缓存已清理', duration: const Duration(milliseconds: 1500));
             },
             child: const Text(
               '清理',

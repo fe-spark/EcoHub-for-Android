@@ -89,7 +89,6 @@ class _RecommendTabState extends State<RecommendTab> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     AppToast.show(context, message, duration: const Duration(milliseconds: 1400));
   }
 

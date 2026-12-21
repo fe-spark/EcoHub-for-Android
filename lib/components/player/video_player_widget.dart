@@ -8,6 +8,7 @@ import 'player_gesture_handler.dart';
 import 'player_skin_view.dart';
 import 'player_settings_sheet.dart';
 import 'player_scale.dart';
+import '../../utils/app_toast.dart';
 import 'player_pip_coordinator.dart';
 import 'player_video_surface.dart';
 import 'player_playback_controller.dart';
@@ -448,7 +449,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     if (!mounted || message.trim().isEmpty) return;
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      AppToast.show(context, message);
       return;
     }
     _clearToastOverlay();

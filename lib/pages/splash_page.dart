@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../common/app_theme.dart';
+import '../utils/app_toast.dart';
 import '../utils/server_config_manager.dart';
 import '../utils/app_version_util.dart';
 import '../api/film_api.dart';
@@ -46,9 +47,7 @@ class _SplashPageState extends State<SplashPage> {
     if (url.trim().isEmpty) {
       await _ensureMinTime(startTime, _minSplashTimeMs);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('请先配置软件源')),
-        );
+        AppToast.show(context, '请先配置软件源');
         Navigator.pushReplacementNamed(context, '/server_config');
       }
       return;
@@ -81,9 +80,7 @@ class _SplashPageState extends State<SplashPage> {
     if (!mounted) return;
 
     if (!ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('软件源连接失败，请检查网络或重新配置')),
-      );
+      AppToast.show(context, '软件源连接失败，请检查网络或重新配置');
       Navigator.pushReplacementNamed(
         context,
         '/server_config',
