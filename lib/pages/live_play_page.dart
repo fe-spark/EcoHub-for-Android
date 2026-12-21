@@ -1,539 +1,482 @@
-import 'dart:math' as math;
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import '../api/film_api.dart';
+
 import '../api/http_client.dart';
 import '../common/app_theme.dart';
+import '../components/empty_state.dart';
+import '../components/live/live_channel_panel.dart';
+import '../components/live/live_control_panel.dart';
+import '../components/live/live_feed_controller.dart';
+import '../components/live/live_probe_controller.dart';
+import '../components/live/live_stream_switch.dart';
 import '../components/loading_view.dart';
 import '../components/player/live_play_body.dart';
-import '../components/player/live_play_error_view.dart';
 import '../components/player/video_player_widget.dart';
-import '../models/film_models.dart';
-import '../services/pip_manager.dart';
+import '../models/live_models.dart';
 import '../utils/app_orientation.dart';
-import '../utils/app_settings_manager.dart';
-import '../utils/favorite_manager.dart';
-import '../utils/history_manager.dart';
-import '../utils/play_navigation.dart';
-import '../utils/play_resume.dart';
-import '../utils/server_config_manager.dart';
+import '../utils/app_toast.dart';
 import '../utils/source_guard.dart';
-import '../main.dart';
-import '../components/player/player_bars.dart';
 
-/// 采集源现场播放页，布局对齐自定义播放页（播放器 + 详情/选集 + 同类推荐）
+/// 电视直播二级播放页（进入即加载频道并起播；退出即销毁播放器与测速任务）
 class LivePlayPage extends StatefulWidget {
-  final String sourceId;
-  final String sourceMid;
-  final int? episodeIndex;
-  final double? currentTime;
-  final String title;
-
-  const LivePlayPage({
-    super.key,
-    required this.sourceId,
-    required this.sourceMid,
-    this.episodeIndex,
-    this.currentTime,
-    this.title = '',
-  });
+  const LivePlayPage({super.key});
 
   @override
   State<LivePlayPage> createState() => _LivePlayPageState();
 }
 
-class _LivePlayPageState extends State<LivePlayPage> with WidgetsBindingObserver {
-  late String _sourceMid;
-  bool _loading = true;
-  String _errorText = '';
-  String _name = '';
-  String _picture = '';
-  String _subTitle = '';
-  String _actor = '';
-  String _plot = '';
-  MovieDescriptor? _descriptor;
-  List<PlaySource> _sources = [];
-  String _playingSourceId = '';
-  String _viewingSourceId = '';
-  int _episodeIndex = 0;
-  String _playUrl = '';
-  int _playToken = 0;
-  String _playTitle = '';
-  double _initialTime = 0;
-  List<MovieBasicInfo> _related = [];
-  bool _relateLoading = false;
-  int _activeTab = 0;
-  bool _playerFull = false;
-  final GlobalKey _videoKey = GlobalKey();
-  String _sourceName = '';
-  double _lastCurrentTime = 0;
-  double _lastDuration = 0;
-  bool _persistEnabled = true;
-  bool _isPipActive = false;
-  bool _isFav = false;
-  bool _trackedEntry = false;
+class _LivePlayPageState extends State<LivePlayPage> {
+  final TextEditingController _searchController = TextEditingController();
+  final LiveFeedController _feed = LiveFeedController();
+  final LiveProbeController _probe = LiveProbeController();
+  final GlobalKey _playerKey = GlobalKey();
+  final Set<int> _failedStreams = {};
+
+  LiveChannelItem? _activeChannel;
+  int _streamIndex = 0;
+  int _reloadToken = 0;
   int _castTrigger = 0;
   bool _isCasting = false;
-
-  String get _historyId => PlayNavigation.livePlayHistoryId(widget.sourceId, _sourceMid);
+  bool _isFullscreen = false;
+  int _channelFocusToken = 0;
+  String _lastTrackedKey = '';
+  Timer? _debounceTimer;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    PipManager.instance.addListener(_onPipChanged);
-    _isPipActive = PipManager.instance.isPipActive;
-    _sourceMid = widget.sourceMid;
-    _episodeIndex = widget.episodeIndex ?? 0;
-    _initialTime = widget.currentTime ?? 0;
-    _lastCurrentTime = _initialTime;
-    if (widget.title.isNotEmpty) _name = widget.title;
+    _feed.addListener(_onStateChanged);
+    _probe.addListener(_onStateChanged);
     SourceGuard.onReconnect(_onReconnect);
-    FavoriteManager.onFavoriteChange(_syncFavoriteState);
-    _syncFavoriteState();
-    _initPlay();
+    _loadInitial();
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    PipManager.instance.removeListener(_onPipChanged);
-    FavoriteManager.offFavoriteChange(_syncFavoriteState);
-    _persistHistory(_lastCurrentTime, _lastDuration);
-    AppOrientation.restoreDefaultOrientation(context);
-    try {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    } catch (_) {}
+    _debounceTimer?.cancel();
+    _searchController.dispose();
+    _feed.removeListener(_onStateChanged);
+    _feed.dispose();
+    _probe.removeListener(_onStateChanged);
+    _probe.dispose();
     SourceGuard.offReconnect(_onReconnect);
+    if (_isFullscreen) {
+      AppOrientation.setFullscreen(false, context: context);
+    }
     super.dispose();
   }
 
-  Future<void> _syncFavoriteState() async {
-    if (_historyId.isEmpty) return;
-    final fav = await FavoriteManager.find(_historyId);
-    if (!mounted) return;
-    setState(() {
-      _isFav = fav != null;
-      if (_name.isEmpty && fav != null && fav.name.isNotEmpty) {
-        _name = fav.name;
-        _picture = fav.picture;
-      }
-    });
-    if (_name.isEmpty) {
-      final prev = await HistoryManager.find(_historyId);
-      if (!mounted) return;
-      if (_name.isEmpty && prev != null && prev.name.isNotEmpty) {
-        setState(() {
-          _name = prev.name;
-          _picture = prev.picture;
-        });
-      }
-    }
+  void _onStateChanged() {
+    if (mounted) setState(() {});
   }
 
-  void _onPipChanged(bool active) {
-    if (mounted && _isPipActive != active) {
-      setState(() => _isPipActive = active);
-    }
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused && _lastCurrentTime > 0) {
-      _persistHistory(_lastCurrentTime, _lastDuration);
-    }
+  void _loadInitial() {
+    _feed.loadPage(
+      1,
+      append: false,
+      group: _feed.activeGroup,
+      keyword: '',
+      onApplied: _syncActiveChannelFromPayload,
+    );
   }
 
   void _onReconnect() {
-    _persistEnabled = false;
-    _loadPlay();
+    _activeChannel = null;
+    _lastTrackedKey = '';
+    _probe.resetForChannel();
+    _feed.refresh(onApplied: _syncActiveChannelFromPayload);
   }
 
-  Future<void> _initPlay() async {
-    int targetEpIndex = widget.episodeIndex ?? -1;
-    double targetTime = widget.currentTime ?? -1;
-
-    if (_historyId.isNotEmpty) {
-      try {
-        final prev = await HistoryManager.find(_historyId);
-        if (prev != null) {
-          if (_name.isEmpty && prev.name.isNotEmpty) {
-            _name = prev.name;
-          }
-          if (targetEpIndex < 0 && prev.episodeIndex >= 0) {
-            targetEpIndex = prev.episodeIndex;
-          }
-          if (targetTime < 0) {
-            final ended = prev.duration > 0 && prev.currentTime >= prev.duration - 3;
-            targetTime = ended ? 0 : prev.currentTime;
-          }
-          _lastDuration = prev.duration;
-        }
-      } catch (_) {}
-    }
-
-    _episodeIndex = targetEpIndex >= 0 ? targetEpIndex : 0;
-    _initialTime = targetTime >= 0 ? targetTime : 0;
-    _lastCurrentTime = _initialTime;
-    await _loadPlay();
-  }
-
-  Future<void> _loadPlay() async {
-    if (widget.sourceId.isEmpty || _sourceMid.isEmpty) {
-      setState(() {
-        _errorText = '缺少采集源播放参数';
-        _loading = false;
-      });
-      return;
-    }
-    if (_sources.isEmpty) {
-      setState(() => _loading = true);
-    }
-    try {
-      final info = await FilmApi.getLivePlayInfo(
-        widget.sourceId,
-        _sourceMid,
-        episode: _episodeIndex,
-      );
-      if (!mounted) return;
-      final detail = info.detail;
-      setState(() {
-        _name = detail.name;
-        _picture = detail.picture;
-        _descriptor = detail.descriptor;
-        _subTitle = detail.descriptor.subTitle;
-        _actor = detail.descriptor.actor;
-        _plot = detail.descriptor.content.isNotEmpty ? detail.descriptor.content : detail.descriptor.blurb;
-        _sources = detail.list;
-        _playingSourceId = info.currentPlayFrom.isNotEmpty
-            ? info.currentPlayFrom
-            : (detail.list.isNotEmpty ? detail.list.first.id : '');
-        _viewingSourceId = _playingSourceId;
-        _episodeIndex = info.currentEpisode;
-        _playUrl = info.current.link;
-        _playTitle = '${detail.name} · ${info.current.episode}';
-        _sourceName = _findSource(_playingSourceId)?.name ?? (widget.sourceId.isNotEmpty ? widget.sourceId : '采集源');
-        _errorText = '';
-        _loading = false;
-        _persistEnabled = true;
-      });
-      _persistHistory();
-      if (!_trackedEntry) {
-        _trackedEntry = true;
-        HttpClient.instance.trackView('play', _historyId, 'LivePlayPage', '', '', '', widget.sourceId);
-      }
-      final cid = detail.rawCid > 0 ? detail.rawCid : detail.cid;
-      _loadRelate(cid);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        if (_name.isEmpty) {
-          _errorText = '$e';
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-        }
-      });
+  void _syncActiveChannelFromPayload(LiveChannelsPage data, bool append) {
+    if (append) return;
+    final current = _activeChannel;
+    final matched = current == null
+        ? null
+        : data.channels.where((e) => e.key == current.key).firstOrNull;
+    if (matched != null) {
+      _activeChannel = matched;
+    } else if (current == null && data.channels.isNotEmpty) {
+      _selectChannelInternal(data.channels.first);
+    } else if (data.totalChannels == 0) {
+      _activeChannel = null;
     }
   }
 
-  Future<void> _loadRelate(dynamic cid) async {
-    if (widget.sourceId.isEmpty) return;
-    setState(() => _relateLoading = true);
-    try {
-      final list = await FilmApi.getLiveRelate(
-        widget.sourceId,
-        cid: cid,
-        sid: _sourceMid,
-      );
-      if (!mounted) return;
-      setState(() {
-        _related = list;
-        _relateLoading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _related = [];
-        _relateLoading = false;
-      });
-    }
-  }
-
-  PlaySource? _findSource(String id) {
-    for (final source in _sources) {
-      if (source.id == id) return source;
-    }
-    return _sources.isNotEmpty ? _sources.first : null;
-  }
-
-  void _selectEpisode(String sourceId, int index) {
-    if (_playingSourceId == sourceId && _episodeIndex == index && _playUrl.isNotEmpty) return;
-    final source = _findSource(sourceId);
-    if (source == null || index < 0 || index >= source.linkList.length) return;
-    final episode = source.linkList[index];
-    setState(() {
-      _playingSourceId = sourceId;
-      _viewingSourceId = sourceId;
-      _episodeIndex = index;
-      _initialTime = 0;
-      _lastCurrentTime = 0;
-      _lastDuration = 0;
-      _playUrl = episode.link;
-      _playToken++;
-      _playTitle = '$_name · ${episode.episode}';
-      _sourceName = source.name;
-    });
-    _persistHistory(0, 0);
-  }
-
-  bool get _hasNext {
-    final source = _findSource(_playingSourceId);
-    return source != null && _episodeIndex < source.linkList.length - 1;
-  }
-
-  bool get _hasPrev => _episodeIndex > 0 && _findSource(_playingSourceId) != null;
-
-  void _playPrev() {
-    if (!_hasPrev) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已经是第一集了')));
-      return;
-    }
-    _selectEpisode(_playingSourceId, _episodeIndex - 1);
-  }
-
-  void _playNext() {
-    if (!_hasNext) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已经是最后一集了')));
-      return;
-    }
-    _selectEpisode(_playingSourceId, _episodeIndex + 1);
-  }
-
-  Future<void> _openRelated(MovieBasicInfo film) async {
-    String newSid = '';
-    if (film.sourceMid > 0) {
-      newSid = '${film.sourceMid}';
-    } else if (film.mid.isNotEmpty) {
-      newSid = film.mid;
-    } else if (film.id > 0) {
-      newSid = '${film.id}';
-    }
-    if (newSid.isEmpty || newSid == _sourceMid) return;
-
-    _sourceMid = newSid;
-    HttpClient.instance.trackView('play', _historyId, 'LivePlayPage', '', '', '', widget.sourceId);
-    final resume = await PlayResume.fromHistory(_historyId);
-    if (!mounted) return;
-    setState(() {
-      _name = '';
-      _sources = [];
-      _playUrl = '';
-      _loading = true;
-      _episodeIndex = resume.episodeIndex;
-      _initialTime = resume.currentTime;
-      _lastCurrentTime = resume.currentTime;
-      _lastDuration = resume.duration;
-      _activeTab = 0;
-    });
-    _loadPlay();
-  }
-
-  void _persistHistory([double? currentTime, double? duration]) {
-    if (!_persistEnabled || _historyId.isEmpty || _name.isEmpty) return;
-    if (ServerConfigManager.instance.storageScope().isEmpty) return;
-    final source = _findSource(_playingSourceId);
-    final fallback = MovieUrlInfo(episode: _playTitle, link: _playUrl);
-    final episode = (source != null && source.linkList.length > _episodeIndex)
-        ? source.linkList[_episodeIndex]
-        : fallback;
-    HistoryManager.find(_historyId).then((prev) {
-      HistoryManager.save(HistoryItem(
-        id: _historyId,
-        name: _name,
-        picture: _picture,
-        sourceId: widget.sourceId,
-        sourceName: source?.name ?? _sourceName,
-        episodeIndex: _episodeIndex,
-        episode: episode.episode,
-        currentTime: currentTime ?? (prev?.currentTime ?? 0),
-        duration: duration ?? (prev?.duration ?? 0),
-        timeStamp: DateTime.now().millisecondsSinceEpoch,
-      ));
-    });
+  LiveStreamItem? get _currentStream {
+    final ch = _activeChannel;
+    if (ch == null || ch.streams.isEmpty) return null;
+    return (_streamIndex >= 0 && _streamIndex < ch.streams.length) ? ch.streams[_streamIndex] : ch.streams.first;
   }
 
   void _setFullscreen(bool full, {bool isPortrait = false}) {
-    if (_playerFull == full) return;
-    setState(() => _playerFull = full);
+    if (_isFullscreen == full) return;
+    setState(() => _isFullscreen = full);
     AppOrientation.setFullscreen(full, isPortraitVideo: isPortrait, context: context);
   }
 
-  Widget _buildVideoPlayer({
-    required bool isFull,
-    bool edgeHud = false,
-  }) {
-    final viewPadding = MediaQuery.viewPaddingOf(context);
-    final useInset = isFull || edgeHud;
+  void _handleBack() {
+    if (_isFullscreen) {
+      _setFullscreen(false);
+    } else {
+      Navigator.pop(context);
+    }
+  }
+
+  void _startProbe(List<LiveStreamItem> streams, {bool forceAutoSelect = false}) {
+    if (streams.length <= 1) return;
+    _probe.runProbe(
+      streams: streams,
+      getCurrentIndex: () => _streamIndex,
+      forceAutoSelect: forceAutoSelect,
+      onSelectBest: (nextIdx, label) {
+        if (!mounted || _failedStreams.contains(nextIdx)) return;
+        setState(() {
+          _streamIndex = nextIdx;
+          _reloadToken++;
+        });
+        AppToast.show(context, label.isNotEmpty ? '已切换至线路 ${nextIdx + 1}（$label）' : '已切换至线路 ${nextIdx + 1}');
+      },
+    );
+  }
+
+  void _selectChannelInternal(LiveChannelItem ch) {
+    _failedStreams.clear();
+    _probe.resetForChannel();
+    _activeChannel = ch;
+    _streamIndex = 0;
+    _reloadToken++;
+    if (_probe.preferEnabled && ch.streams.length > 1) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _activeChannel?.key == ch.key) {
+          _startProbe(ch.streams, forceAutoSelect: false);
+        }
+      });
+    }
+  }
+
+  void _selectChannel(LiveChannelItem ch) {
+    if (_activeChannel?.key == ch.key) return;
+    setState(() => _selectChannelInternal(ch));
+  }
+
+  int get _activeListIndex {
+    final key = _activeChannel?.key ?? '';
+    return _feed.channels.indexWhere((e) => e.key == key);
+  }
+
+  void _prevChannel() {
+    final idx = _activeListIndex;
+    if (idx > 0) _selectChannel(_feed.channels[idx - 1]);
+  }
+
+  void _nextChannel() {
+    if (_feed.channels.isEmpty) return;
+    final idx = _activeListIndex;
+    if (idx < 0) {
+      _selectChannel(_feed.channels.first);
+    } else if (idx < _feed.channels.length - 1) {
+      _selectChannel(_feed.channels[idx + 1]);
+    }
+  }
+
+  void _selectGroup(String group) {
+    if (_feed.activeGroup == group) return;
+    final ch = _activeChannel;
+    final focusPlaying = ch != null && (group == LiveFeedController.allGroupKey || ch.groupName == group);
+    final keyword = _feed.debouncedKeyword;
+    _feed.setActiveGroup(group);
+    _feed
+        .loadPage(
+          1,
+          append: false,
+          group: group,
+          keyword: keyword,
+          onApplied: _syncActiveChannelFromPayload,
+        )
+        .then((ok) {
+          if (!mounted || !ok || !focusPlaying || _activeChannel == null) return;
+          _feed.ensureChannelLoaded(targetKey: _activeChannel!.key, group: group, keyword: keyword).then((_) {
+            if (mounted) setState(() => _channelFocusToken++);
+          });
+        });
+  }
+
+  void _onKeywordChange(String value) {
+    setState(() {});
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(const Duration(milliseconds: 220), () {
+      final kw = value.trim();
+      if (!mounted || kw == _feed.debouncedKeyword) return;
+      _feed.setDebouncedKeyword(kw);
+      _feed.loadPage(
+        1,
+        append: false,
+        group: _feed.activeGroup,
+        keyword: kw,
+        onApplied: _syncActiveChannelFromPayload,
+      );
+    });
+  }
+
+  void _handleStreamError(String _) {
+    final ch = _activeChannel;
+    if (ch == null || ch.streams.length <= 1) return;
+    _failedStreams.add(_streamIndex);
+    final nextIdx = pickNextFallbackStreamIndex(
+      streamCount: ch.streams.length,
+      currentIndex: _streamIndex,
+      bestIndex: _probe.bestIndex,
+      probeByIndex: _probe.probeByIndex,
+      failedIndexes: _failedStreams,
+    );
+    if (nextIdx != null) {
+      setState(() {
+        _streamIndex = nextIdx;
+        _reloadToken++;
+      });
+      AppToast.show(context, '已自动切换至线路 ${nextIdx + 1}');
+      return;
+    }
+    AppToast.show(context, '暂无可用线路');
+  }
+
+  void _handlePlayStart() {
+    _probe.markPlaying();
+    final ch = _activeChannel;
+    if (ch == null || _lastTrackedKey == ch.key) return;
+    _lastTrackedKey = ch.key;
+    HttpClient.instance.trackView('live', ch.name, '/live', '', ch.groupName, ch.name);
+  }
+
+  Future<void> _handleRefresh() => _feed.refresh(onApplied: _syncActiveChannelFromPayload);
+
+  Widget _buildStateScaffold(double topInset, Widget body) {
+    return Scaffold(
+      backgroundColor: AppTheme.bg,
+      body: Padding(
+        padding: EdgeInsets.only(top: topInset),
+        child: Column(
+          children: [
+            SizedBox(
+              height: 46,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 4, right: AppTheme.spaceLg),
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: AppTheme.textPrimary),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                    const Text(
+                      '电视直播',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(child: body),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPlayer(EdgeInsets viewPadding) {
+    final ch = _activeChannel;
+    final idx = _activeListIndex;
+    final canPrev = idx > 0;
+    final canNext = _feed.channels.isNotEmpty && (idx < 0 || idx < _feed.channels.length - 1);
+
     return VideoPlayerWidget(
-      key: _videoKey,
-      videoUrl: _playUrl,
-      filmId: _sourceMid,
-      episode: _episodeIndex + 1,
-      filmTitle: _name,
-      reloadToken: _playToken,
+      key: _playerKey,
+      videoUrl: _currentStream?.url ?? '',
+      title: ch?.name ?? '电视直播',
+      isLive: true,
       allowDanmaku: false,
       allowAdFilter: false,
-      title: _playTitle,
-      poster: ServerConfigManager.instance.resolveMediaUrl(_picture),
-      initialTime: _initialTime,
+      pageActive: true,
+      isFull: _isFullscreen,
       showBack: true,
-      isFull: isFull,
-      edgeHud: edgeHud,
-      topInset: useInset ? math.max(viewPadding.top, AppTheme.safeEdge) : 0.0,
-      bottomInset: isFull ? math.max(viewPadding.bottom, AppTheme.safeEdge) : (edgeHud ? viewPadding.bottom : 0.0),
-      leftInset: useInset ? math.max(viewPadding.left, AppTheme.safeEdge) : 0.0,
-      rightInset: isFull ? math.max(viewPadding.right, AppTheme.safeEdge) : 0.0,
-      hasPrev: _hasPrev,
-      hasNext: _hasNext,
+      hasPrev: canPrev,
+      hasNext: canNext,
+      reloadToken: _reloadToken,
       castTrigger: _castTrigger,
-      onCastStateChange: (casting) {
-        if (mounted && _isCasting != casting) setState(() => _isCasting = casting);
-      },
-      onBack: () => _playerFull ? _setFullscreen(false) : Navigator.pop(context),
-      onEnded: () { if (AppSettingsManager.instance.autoPlayNext && _hasNext) _playNext(); },
-      onPrev: _playPrev,
-      onNext: _playNext,
+      topInset: _isFullscreen ? viewPadding.top : 0,
+      leftInset: _isFullscreen ? viewPadding.left : 0,
+      rightInset: _isFullscreen ? viewPadding.right : 0,
+      bottomInset: _isFullscreen ? viewPadding.bottom : 0,
+      onBack: _handleBack,
+      onPrev: canPrev ? _prevChannel : null,
+      onNext: canNext ? _nextChannel : null,
       onFullscreenChange: _setFullscreen,
-      onProgress: (cur, dur) {
-        _lastCurrentTime = cur;
-        _lastDuration = dur;
-        _persistHistory(cur, dur);
+      onPlayStart: _handlePlayStart,
+      onPlaybackError: _handleStreamError,
+      onCastStateChange: (casting) {
+        if (mounted && _isCasting != casting) {
+          setState(() => _isCasting = casting);
+        }
+      },
+      onReconnect: () {
+        _failedStreams.remove(_streamIndex);
+        setState(() => _reloadToken++);
       },
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final isFullMode = _playerFull;
+    final media = MediaQuery.of(context);
+    final viewPadding = media.viewPadding;
 
-    return PopScope(
-      canPop: !_isPipActive && !isFullMode,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
-        if (isFullMode) {
-          _setFullscreen(false);
+    if (_feed.loading && _feed.totalChannels == 0) {
+      return _buildStateScaffold(viewPadding.top, const LoadingView(label: '正在加载直播频道'));
+    }
+    if (_feed.errorText.isNotEmpty && _feed.totalChannels == 0) {
+      return _buildStateScaffold(
+        viewPadding.top,
+        Center(
+          child: EmptyState(
+            title: '直播加载失败',
+            subtitle: _feed.errorText,
+            icon: Icons.live_tv_rounded,
+            action: ElevatedButton(onPressed: _handleRefresh, child: const Text('重试')),
+          ),
+        ),
+      );
+    }
+    if (_feed.totalChannels == 0) {
+      return _buildStateScaffold(
+        viewPadding.top,
+        Center(
+          child: EmptyState(
+            title: '暂无可用直播频道',
+            subtitle: '请先在站点后台配置并启用直播源',
+            icon: Icons.live_tv_rounded,
+            action: ElevatedButton(onPressed: _handleRefresh, child: const Text('刷新')),
+          ),
+        ),
+      );
+    }
+
+    final isLandscape = media.size.width > media.size.height && media.size.height > 0;
+    final idx = _activeListIndex;
+    final canPrev = idx > 0;
+    final canNext = _feed.channels.isNotEmpty && (idx < 0 || idx < _feed.channels.length - 1);
+
+    final controlPanel = LiveControlPanel(
+      channel: _activeChannel,
+      streamIndex: _streamIndex,
+      preferEnabled: _probe.preferEnabled,
+      isProbing: _probe.isProbing,
+      probingIndexes: _probe.probingIndexes,
+      probeByIndex: _probe.probeByIndex,
+      bestIndex: _probe.bestIndex,
+      canPrev: canPrev,
+      canNext: canNext,
+      isCasting: _isCasting,
+      onPrev: _prevChannel,
+      onNext: _nextChannel,
+      onReconnect: () {
+        _failedStreams.remove(_streamIndex);
+        setState(() => _reloadToken++);
+      },
+      onCast: () => setState(() => _castTrigger++),
+      onSelectStream: (streamIdx) {
+        _failedStreams.remove(streamIdx);
+        _probe.markManualLock();
+        setState(() {
+          _streamIndex = streamIdx;
+          _reloadToken++;
+        });
+      },
+      onTogglePrefer: (next) {
+        _probe.setPreferEnabled(next);
+        if (next && _activeChannel != null && _activeChannel!.streams.length > 1) {
+          _startProbe(_activeChannel!.streams, forceAutoSelect: true);
         }
       },
-      child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: kDefaultSystemUiOverlayStyle,
-        child: Scaffold(
-          backgroundColor: (_isPipActive || isFullMode) ? Colors.black : AppTheme.bg,
-          resizeToAvoidBottomInset: false,
-          body: _buildPlayBody(isFullMode: isFullMode),
-        ),
+      onManualProbe: () {
+        if (_activeChannel == null) return;
+        _failedStreams.clear();
+        _startProbe(_activeChannel!.streams, forceAutoSelect: _probe.preferEnabled);
+      },
+    );
+
+    final channelPanel = LiveChannelPanel(
+      groups: _feed.groups,
+      activeGroup: _feed.activeGroup,
+      channels: _feed.channels,
+      activeChannelKey: _activeChannel?.key ?? '',
+      searchController: _searchController,
+      totalChannels: _feed.totalChannels,
+      filteredTotal: _feed.filteredTotal,
+      loading: _feed.loading,
+      loadingMore: _feed.loadingMore,
+      hasMore: _feed.hasMore,
+      compact: isLandscape,
+      bottomClearance: viewPadding.bottom,
+      focusToken: _channelFocusToken,
+      onSelectGroup: _selectGroup,
+      onKeywordChange: _onKeywordChange,
+      onSelectChannel: _selectChannel,
+      onRefresh: _handleRefresh,
+      onLoadMore: () => _feed.loadPage(
+        _feed.page + 1,
+        append: true,
+        group: _feed.activeGroup,
+        keyword: _feed.debouncedKeyword,
       ),
     );
-  }
 
-  Widget _buildPlayBody({required bool isFullMode}) {
-    final viewPadding = MediaQuery.viewPaddingOf(context);
-    final topInset = viewPadding.top;
-    final bottomInset = viewPadding.bottom;
-    final leftInset = viewPadding.left;
-    final rightInset = viewPadding.right;
+    final player = _buildPlayer(viewPadding);
 
-    if (_loading && _sources.isEmpty) {
-      return Stack(
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(leftInset, topInset, rightInset, bottomInset),
-            child: const LoadingView(label: '正在打开播放页'),
-          ),
-          if (!isFullMode)
-            Positioned(
-              left: math.max(8.0, leftInset + 4.0),
-              top: topInset + 4.0,
-              child: PlayerBackBtn(onTap: () => Navigator.pop(context)),
-            ),
-        ],
-      );
-    }
-    if (_errorText.isNotEmpty && _sources.isEmpty) {
-      return Stack(
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(leftInset, topInset, rightInset, bottomInset),
-            child: LivePlayErrorView(
-              filmName: _name,
-              errorText: _errorText,
-              isFavorite: _isFav,
-              onBack: () => Navigator.pop(context),
-              onRetry: _loadPlay,
-              onRemoveFavorite: () async {
-                await FavoriteManager.remove(_historyId);
-                if (!mounted) return;
-                setState(() => _isFav = false);
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已移出收藏')));
-              },
-            ),
-          ),
-          if (!isFullMode)
-            Positioned(
-              left: math.max(8.0, leftInset + 4.0),
-              top: topInset + 4.0,
-              child: PlayerBackBtn(onTap: () => Navigator.pop(context)),
-            ),
-        ],
-      );
-    }
-
-    if (_isPipActive) {
-      return SizedBox.expand(
-        child: _buildVideoPlayer(isFull: false),
-      );
-    }
-
-    if (isFullMode) {
-      return SizedBox.expand(
-        child: _buildVideoPlayer(isFull: true),
-      );
-    }
-
-    final size = MediaQuery.sizeOf(context);
-    final isLandscape = size.width > size.height && size.height > 0;
-
-    return LivePlayBody(
-      isFull: false,
-      isSplit: isLandscape,
-      playerWidget: _buildVideoPlayer(
-        isFull: false,
-        edgeHud: isLandscape,
+    return PopScope(
+      canPop: !_isFullscreen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _isFullscreen) _setFullscreen(false);
+      },
+      child: Scaffold(
+        backgroundColor: _isFullscreen ? Colors.black : AppTheme.bg,
+        body: _isFullscreen
+            ? SizedBox.expand(child: player)
+            : isLandscape
+                ? Row(
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(top: viewPadding.top, left: viewPadding.left, bottom: viewPadding.bottom),
+                          child: Column(
+                            children: [
+                              Expanded(child: SizedBox.expand(child: player)),
+                              controlPanel,
+                            ],
+                          ),
+                        ),
+                      ),
+                      Container(
+                        width: LivePlayBody.sidebarWidthOf(media.size.width),
+                        decoration: const BoxDecoration(
+                          color: AppTheme.bgElevated,
+                          border: Border(left: BorderSide(color: AppTheme.borderSolid, width: 0.6)),
+                        ),
+                        padding: EdgeInsets.only(top: viewPadding.top, right: viewPadding.right),
+                        child: channelPanel,
+                      ),
+                    ],
+                  )
+                : Padding(
+                    padding: EdgeInsets.only(top: viewPadding.top),
+                    child: Column(
+                      children: [
+                        AspectRatio(aspectRatio: 16 / 9, child: player),
+                        controlPanel,
+                        Expanded(child: channelPanel),
+                      ],
+                    ),
+                  ),
       ),
-      activeTab: _activeTab,
-      onTabChange: (tab) => setState(() => _activeTab = tab),
-      filmId: _historyId,
-      picture: _picture,
-      name: _name,
-      subTitle: _subTitle,
-      actor: _actor,
-      plot: _plot,
-      descriptor: _descriptor,
-      sources: _sources,
-      playingSourceId: _playingSourceId,
-      viewingSourceId: _viewingSourceId,
-      episodeIndex: _episodeIndex,
-      onViewSource: (id) => setState(() => _viewingSourceId = id),
-      onSelectEpisode: (sourceId, index) => _selectEpisode(sourceId, index),
-      relateLoading: _relateLoading,
-      related: _related,
-      onOpenRelated: _openRelated,
-      sourceName: _sourceName,
-      relatedTitle: '同类推荐',
-      canDanmaku: false,
-      canCast: _playUrl.trim().isNotEmpty,
-      isCasting: _isCasting,
-      onCast: () => setState(() => _castTrigger++),
     );
   }
 }

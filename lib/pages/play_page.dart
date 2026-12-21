@@ -7,11 +7,13 @@ import '../api/film_api.dart';
 import '../api/http_client.dart';
 import '../utils/history_manager.dart';
 import '../utils/app_orientation.dart';
+import '../utils/app_toast.dart';
 import '../utils/play_resume.dart';
 import '../utils/server_config_manager.dart';
 import '../utils/source_guard.dart';
 import '../utils/format_util.dart';
 import '../utils/app_settings_manager.dart';
+import '../utils/play_source_prefer_controller.dart';
 import '../components/player/danmaku_candidate_sheet.dart';
 import '../components/player/danmaku_status.dart';
 import '../components/player/video_player_widget.dart';
@@ -19,7 +21,6 @@ import '../components/player/live_play_body.dart';
 import '../components/loading_view.dart';
 import '../components/empty_state.dart';
 import '../services/pip_manager.dart';
-import '../services/server_compat.dart';
 import '../main.dart';
 import '../components/player/player_bars.dart';
 
@@ -77,12 +78,15 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
   DanmakuStatus? _danmakuStatus;
   int _danmakuReloadToken = 0;
   final Set<String> _reportedPlaySources = {};
+  final PlaySourcePreferController _preferController = PlaySourcePreferController();
+  bool _hasProbedForFilm = false;
 
   @override
   void initState() {
     super.initState();
     _danmakuEnabled = AppSettingsManager.instance.danmakuEnabled;
     AppSettingsManager.instance.danmakuEnabledNotifier.addListener(_onDanmakuChanged);
+    _preferController.addListener(_onPreferStateChanged);
     WidgetsBinding.instance.addObserver(this);
     PipManager.instance.addListener(_onPipChanged);
     _isPipActive = PipManager.instance.isPipActive;
@@ -98,6 +102,8 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     AppSettingsManager.instance.danmakuEnabledNotifier.removeListener(_onDanmakuChanged);
+    _preferController.removeListener(_onPreferStateChanged);
+    _preferController.dispose();
     _danmakuLoadState.dispose();
     WidgetsBinding.instance.removeObserver(this);
     PipManager.instance.removeListener(_onPipChanged);
@@ -123,19 +129,25 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
     }
   }
 
-  bool get _canDanmaku => ServerCompat.instance.canDanmaku && _filmId.trim().isNotEmpty;
+  void _onPreferStateChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _startPreferProbe() {
+    if (_sources.length <= 1) return;
+    _preferController.startProbe(
+      sources: _sources,
+      episodeIndex: _episodeIndex,
+    );
+  }
+
+  bool get _canDanmaku => _filmId.trim().isNotEmpty;
 
   void _toggleDanmaku() {
     if (!mounted || !_canDanmaku) return;
     final next = !AppSettingsManager.instance.danmakuEnabled;
     AppSettingsManager.instance.setDanmakuEnabled(next);
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(next ? '已开启弹幕' : '已关闭弹幕'),
-        duration: const Duration(milliseconds: 1500),
-      ),
-    );
+    AppToast.show(context, next ? '已开启弹幕' : '已关闭弹幕', duration: const Duration(milliseconds: 1500));
   }
 
   void _openDanmakuSheet() {
@@ -257,6 +269,10 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
         _persistEnabled = true;
       });
       _persistHistory();
+      if (!_hasProbedForFilm && _sources.length > 1) {
+        _hasProbedForFilm = true;
+        _startPreferProbe();
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -264,7 +280,7 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
         if (_name.isEmpty) {
           _errorText = '$e';
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+          AppToast.show(context, '$e');
         }
       });
     }
@@ -349,6 +365,11 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
     if (sourceChanged) {
       _trackPlaySource(sourceId, source: source);
     }
+    _preferController.probeSingle(
+      sources: _sources,
+      sourceId: sourceId,
+      episodeIndex: index,
+    );
     _persistHistory(0, 0);
   }
 
@@ -361,7 +382,7 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
 
   void _playPrev() {
     if (!_hasPrev()) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已经是第一集了')));
+      AppToast.show(context, '已经是第一集了');
       return;
     }
     _selectEpisode(_playingSourceId, _episodeIndex - 1);
@@ -369,7 +390,7 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
 
   void _playNext() {
     if (!_hasNext()) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已经是最后一集了')));
+      AppToast.show(context, '已经是最后一集了');
       return;
     }
     _selectEpisode(_playingSourceId, _episodeIndex + 1);
@@ -410,6 +431,8 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
 
     _filmId = id;
     _reportedPlaySources.clear();
+    _hasProbedForFilm = false;
+    _preferController.resetForFilm();
     final resume = await PlayResume.fromHistory(_filmId);
     if (!mounted) return;
     setState(() {
@@ -602,6 +625,12 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
       isCasting: _isCasting,
       onToggleDanmaku: _openDanmakuSheet,
       onCast: () => setState(() => _castTrigger++),
+      isProbing: _preferController.isProbing,
+      probeStatusText: _preferController.statusText,
+      probeBySourceId: _preferController.probeBySourceId,
+      probingSourceIds: _preferController.probingSourceIds,
+      preferredSourceId: _preferController.preferredSourceId,
+      onRetestPrefer: _startPreferProbe,
     );
   }
 }

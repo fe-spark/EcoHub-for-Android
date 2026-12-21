@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../common/app_theme.dart';
 import '../components/page_header.dart';
 import '../utils/app_settings_manager.dart';
+import '../utils/app_toast.dart';
 
 /// 设置页面，全量对齐 OHOS `SettingsPage.ets`
 class SettingsPage extends StatefulWidget {
@@ -61,12 +62,7 @@ class _SettingsPageState extends State<SettingsPage> {
               await AppSettingsManager.instance.clearCache();
               await _refreshCacheSize();
               if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('缓存已清理'),
-                  duration: Duration(milliseconds: 1500),
-                ),
-              );
+              AppToast.show(context, '缓存已清理', duration: const Duration(milliseconds: 1500));
             },
             child: const Text(
               '清理',
@@ -288,22 +284,38 @@ class _SettingsPageState extends State<SettingsPage> {
 
                         // 2. 通用设置分类
                         _sectionTitle('通用'),
-                        Container(
-                          decoration: BoxDecoration(
-                            color: AppTheme.bgElevated,
-                            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.08),
-                              width: 0.5,
-                            ),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: _buildActionRow(
-                            title: '清理本地缓存',
-                            subtitle: '清理图片与临时网络数据',
-                            extra: _cacheSize,
-                            onTap: _handleClearCache,
-                          ),
+                        ValueListenableBuilder<bool>(
+                          valueListenable: AppSettingsManager.instance.showHomeLiveFabNotifier,
+                          builder: (context, showHomeLiveFab, _) {
+                            return Container(
+                              decoration: BoxDecoration(
+                                color: AppTheme.bgElevated,
+                                borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.08),
+                                  width: 0.5,
+                                ),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(
+                                children: [
+                                  _buildSwitchRow(
+                                    title: '推荐页显示直播入口',
+                                    subtitle: '在推荐页右下角展示悬浮直播按钮',
+                                    value: showHomeLiveFab,
+                                    onChanged: (v) => AppSettingsManager.instance.setShowHomeLiveFab(v),
+                                  ),
+                                  _cardDivider(),
+                                  _buildActionRow(
+                                    title: '清理本地缓存',
+                                    subtitle: '清理图片与临时网络数据',
+                                    extra: _cacheSize,
+                                    onTap: _handleClearCache,
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
                         ),
                       ],
                     ),

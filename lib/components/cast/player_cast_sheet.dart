@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../common/app_theme.dart';
 import '../../types/dlna_types.dart';
 import '../../services/dlna_client.dart';
+import '../../utils/app_toast.dart';
 
 /// 投屏设备选择底栏弹窗，对齐 OHOS `PlayerCastSheet.ets`
 class PlayerCastSheet extends StatefulWidget {
@@ -164,12 +165,12 @@ class _PlayerCastSheetState extends State<PlayerCastSheet> {
 
   Future<void> _castTo(DlnaDevice device) async {
     if (widget.mediaUrl.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('当前没有可投屏的视频地址')));
+      AppToast.show(context, '当前没有可投屏的视频地址');
       return;
     }
     if (_casting || widget.connectedUsn == device.usn) return;
     setState(() => _casting = true);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('正在投屏到 ${device.friendlyName}…')));
+    AppToast.show(context, '正在投屏到 ${device.friendlyName}…');
 
     try {
       await _client.cast(
@@ -188,7 +189,7 @@ class _PlayerCastSheetState extends State<PlayerCastSheet> {
       Navigator.pop(context);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('投屏失败: $e')));
+        AppToast.show(context, '投屏失败: $e');
       }
     } finally {
       if (mounted) setState(() => _casting = false);

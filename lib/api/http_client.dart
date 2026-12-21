@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
-import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import '../utils/auth_cookie_util.dart';
 import '../utils/server_config_manager.dart';
 import '../utils/source_guard.dart';
 import '../utils/app_version_util.dart';
@@ -35,8 +35,13 @@ class ApiResponse {
 class HttpStatusException implements Exception {
   final int statusCode;
   final String message;
+  final bool isAuthFailure;
 
-  const HttpStatusException(this.statusCode, this.message);
+  const HttpStatusException(
+    this.statusCode,
+    this.message, {
+    this.isAuthFailure = false,
+  });
 
   @override
   String toString() => message;
@@ -46,11 +51,33 @@ class ConnectionResult {
   final bool ok;
   final String? message;
   final bool isPrivate;
+  final bool needLogin;
+  final String siteName;
+  final String siteLogo;
 
   const ConnectionResult({
     required this.ok,
     this.message,
     this.isPrivate = false,
+    this.needLogin = false,
+    this.siteName = '',
+    this.siteLogo = '',
+  });
+}
+
+class LoginResult {
+  final bool ok;
+  final String? message;
+  final String authToken;
+  final String deviceCookie;
+  final AuthUser? user;
+
+  const LoginResult({
+    required this.ok,
+    this.message,
+    this.authToken = '',
+    this.deviceCookie = '',
+    this.user,
   });
 }
 
@@ -74,6 +101,27 @@ class HttpClient {
       _userAgent = 'EcoHub-App';
     }
     return _userAgent;
+  }
+
+  Future<Map<String, String>> _buildHeaders({
+    String? cookieOverride,
+    bool includeJsonContentType = true,
+  }) async {
+    final userAgent = await _resolveUserAgent();
+    final manager = ServerConfigManager.instance;
+    String deviceId = '';
+    try {
+      deviceId = await manager.getDeviceId();
+    } catch (_) {}
+    final cookie = cookieOverride ?? manager.authCookieHeader();
+    return {
+      if (includeJsonContentType) 'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'User-Agent': userAgent,
+      if (deviceId.isNotEmpty) 'X-Device-Id': deviceId,
+      if (deviceId.isNotEmpty) 'Device-Id': deviceId,
+      if (cookie.isNotEmpty) 'Cookie': cookie,
+    };
   }
 
   Future<ApiResponse> get(
@@ -106,10 +154,55 @@ class HttpClient {
 
     return _send(url, timeoutMs);
   }
+
   Future<ApiResponse> post(
     String path, {
     dynamic data,
     int timeoutMs = 15000,
+    bool interceptOnAuthFail = true,
+  }) =>
+      _sendWithBody(
+        'POST',
+        path,
+        data: data,
+        timeoutMs: timeoutMs,
+        interceptOnAuthFail: interceptOnAuthFail,
+      );
+
+  Future<ApiResponse> put(
+    String path, {
+    dynamic data,
+    int timeoutMs = 15000,
+    bool interceptOnAuthFail = true,
+  }) =>
+      _sendWithBody(
+        'PUT',
+        path,
+        data: data,
+        timeoutMs: timeoutMs,
+        interceptOnAuthFail: interceptOnAuthFail,
+      );
+
+  Future<ApiResponse> delete(
+    String path, {
+    dynamic data,
+    int timeoutMs = 15000,
+    bool interceptOnAuthFail = true,
+  }) =>
+      _sendWithBody(
+        'DELETE',
+        path,
+        data: data,
+        timeoutMs: timeoutMs,
+        interceptOnAuthFail: interceptOnAuthFail,
+      );
+
+  Future<ApiResponse> _sendWithBody(
+    String method,
+    String path, {
+    dynamic data,
+    int timeoutMs = 15000,
+    bool interceptOnAuthFail = true,
   }) async {
     final manager = ServerConfigManager.instance;
     String url;
@@ -119,57 +212,28 @@ class HttpClient {
       SourceGuard.intercept();
       rethrow;
     }
-    final userAgent = await _resolveUserAgent();
-    String deviceId = '';
-    try {
-      deviceId = await manager.getDeviceId();
-    } catch (_) {}
-    final provideKey = manager.provideKey;
+    final requestOrigin = manager.getOrigin();
+    final requestToken = manager.authToken;
+    final headers = await _buildHeaders();
+    final uri = Uri.parse(url);
+    final body = data != null ? jsonEncode(data) : null;
 
     try {
-      final res = await http.post(
-        Uri.parse(url),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'User-Agent': userAgent,
-          if (deviceId.isNotEmpty) 'X-Device-Id': deviceId,
-          if (deviceId.isNotEmpty) 'Device-Id': deviceId,
-          if (provideKey.isNotEmpty) 'X-Provide-Key': provideKey,
-        },
-        body: data != null ? jsonEncode(data) : null,
-      ).timeout(Duration(milliseconds: timeoutMs));
-
-      if (res.statusCode != 200) {
-        String errMsg = 'HTTP ${res.statusCode}';
-        dynamic parsedBody;
-        try {
-          parsedBody = jsonDecode(utf8.decode(res.bodyBytes));
-          if (parsedBody is Map &&
-              parsedBody['msg'] != null &&
-              parsedBody['msg'].toString().isNotEmpty) {
-            errMsg = parsedBody['msg'].toString();
-          }
-        } catch (_) {}
-        _checkPrivateIntercept(res.statusCode, parsedBody, errMsg);
-        _checkMaintenanceIntercept(res.statusCode, errMsg);
-        if (res.statusCode >= 500 && res.statusCode != 503) {
-          TelemetryReporter.instance.captureError(
-            HttpStatusException(res.statusCode, errMsg),
-            null,
-            'android.api',
-            {'http.status': '${res.statusCode}', 'url': url},
-          );
-        }
-        throw HttpStatusException(res.statusCode, errMsg);
+      late final http.Response res;
+      if (method == 'PUT') {
+        res = await http.put(uri, headers: headers, body: body).timeout(Duration(milliseconds: timeoutMs));
+      } else if (method == 'DELETE') {
+        res = await http.delete(uri, headers: headers, body: body).timeout(Duration(milliseconds: timeoutMs));
+      } else {
+        res = await http.post(uri, headers: headers, body: body).timeout(Duration(milliseconds: timeoutMs));
       }
-      final body = jsonDecode(utf8.decode(res.bodyBytes));
-      if (body is Map<String, dynamic>) {
-        return ApiResponse.fromJson(body);
-      } else if (body is Map) {
-        return ApiResponse.fromJson(body.map((k, v) => MapEntry('$k', v)));
-      }
-      throw Exception('响应格式错误');
+      return _handleResponse(
+        res,
+        url,
+        interceptOnAuthFail: interceptOnAuthFail,
+        requestOrigin: requestOrigin,
+        requestToken: requestToken,
+      );
     } catch (e) {
       if (e is Exception) rethrow;
       throw Exception('网络请求失败');
@@ -215,7 +279,6 @@ class HttpClient {
     } catch (_) {
       return;
     }
-    final userAgent = await _resolveUserAgent();
     String version = '';
     try {
       version = await AppVersionUtil.getVersionName();
@@ -233,20 +296,13 @@ class HttpClient {
         : '${Platform.operatingSystem} ${Platform.operatingSystemVersion}'
               .trim();
     final screen = _trackScreen();
-    final provideKey = manager.provideKey;
+    final headers = await _buildHeaders();
 
     try {
       await http
           .post(
             Uri.parse(url),
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'User-Agent': userAgent,
-              if (deviceId.isNotEmpty) 'X-Device-Id': deviceId,
-              if (deviceId.isNotEmpty) 'Device-Id': deviceId,
-              if (provideKey.isNotEmpty) 'X-Provide-Key': provideKey,
-            },
+            headers: headers,
             body: jsonEncode({
               'source': source,
               if (collectSource.trim().isNotEmpty)
@@ -287,7 +343,6 @@ class HttpClient {
     final msg = error.toString().replaceFirst('Exception: ', '').trim();
     final lower = msg.toLowerCase();
 
-    // 1. 服务未启动、网关异常或拒绝连接，统一归为服务错误
     if (lower.contains('502') ||
         lower.contains('503') ||
         lower.contains('504') ||
@@ -303,103 +358,129 @@ class HttpClient {
         lower.contains('errno = 61')) {
       return '服务未启动或网关异常 (服务错误)';
     }
-
-    // 2. 超时
     if (lower.contains('timeout') || lower.contains('timed out')) {
       return '连接超时，服务可能未启动或网络不可达';
     }
-
-    // 3. 域名/地址解析失败
     if (lower.contains('nodename nor servname') ||
         lower.contains('host lookup') ||
         lower.contains('failed host lookup')) {
       return '无法解析软件源地址，请检查域名或网络';
     }
-
     return msg.isNotEmpty ? msg : '服务未启动或网关异常 (服务错误)';
   }
 
-  Future<ConnectionResult> testConnection(String baseUrl) async {
+  String _normalizeOrigin(String baseUrl) {
     final raw = baseUrl.trim();
-    if (raw.isEmpty) {
-      return const ConnectionResult(ok: false, message: '请输入有效的软件源地址');
-    }
-    final manager = ServerConfigManager.instance;
+    if (raw.isEmpty) return '';
     final origin = ServerConfigManager.stripApiSuffix(
-      manager.normalizeRaw(baseUrl),
+      ServerConfigManager.instance.normalizeRaw(raw),
     );
     if (origin.isEmpty || origin == 'https://' || origin == 'http://') {
+      return '';
+    }
+    return origin;
+  }
+
+  Future<ConnectionResult> testConnection(String baseUrl) async {
+    final origin = _normalizeOrigin(baseUrl);
+    if (origin.isEmpty) {
       return const ConnectionResult(ok: false, message: '请输入有效的软件源地址');
     }
 
-    final key = ServerConfigManager.extractProvideKey(baseUrl);
+    final manager = ServerConfigManager.instance;
+    final saved = manager.readSessionForOrigin(origin);
+    final cookie = buildAuthCookieHeader(
+      authToken: saved.authToken,
+      deviceCookie: saved.deviceCookie,
+    );
     SourceGuard.beginSkip();
     try {
-      final query = key.isNotEmpty ? '?key=${Uri.encodeComponent(key)}' : '';
-      // 优先探测专有端点 /api/provide/app，可直接检验私有化与订阅密钥
-      try {
-        final response = await _send(
-          '$origin/api/provide/app$query',
-          5000,
-          customKey: key,
+      final response = await _send(
+        '$origin/api/config/basic',
+        5000,
+        cookieOverride: cookie,
+        interceptOnAuthFail: false,
+      );
+      if (response.code != 0 || response.data is! Map) {
+        return ConnectionResult(
+          ok: false,
+          message: response.msg.isNotEmpty ? response.msg : '软件源响应异常',
         );
-        if (response.code == 1 || response.code == 0) {
-          await ServerCompat.instance.updateFromProvideApp(response.data, ServerConfigManager.hostScope(origin));
-          return const ConnectionResult(ok: true);
-        }
-      } catch (appErr) {
-        final msg = appErr.toString().replaceFirst('Exception: ', '');
-        final lower = msg.toLowerCase();
-
-        // 优先拦截 502/503/504 与拒绝连接等服务错误，防止误判为私有化
-        if (isServiceMaintenanceError(appErr)) {
-          return const ConnectionResult(
-            ok: false,
-            message: '站点系统维护中，请稍后再试',
+      }
+      final data = response.data as Map;
+      final siteName = '${data['siteName'] ?? ''}'.trim();
+      final rawLogo = '${data['logo'] ?? ''}'.trim();
+      final siteLogo = rawLogo.isEmpty
+          ? ''
+          : (rawLogo.startsWith('http://') || rawLogo.startsWith('https://')
+              ? rawLogo
+              : (rawLogo.startsWith('/') ? '$origin$rawLogo' : '$origin/$rawLogo'));
+      final state = data['state'] != false;
+      final privateAccess = data['privateAccess'] == true;
+      if (!state) {
+        return ConnectionResult(
+          ok: false,
+          siteName: siteName,
+          siteLogo: siteLogo,
+          message: '站点系统维护中，请稍后再试',
+        );
+      }
+      if (!privateAccess) {
+        if (saved.authToken.isNotEmpty) {
+          unawaited(
+            fetchAccountInfo(
+              origin: origin,
+              authToken: saved.authToken,
+              deviceCookie: saved.deviceCookie,
+            ).then((user) async {
+              if (user != null) {
+                await manager.setCurrentUserForOrigin(origin, user);
+              }
+            }).catchError((_) {}),
           );
         }
-        if (lower.contains('502') ||
-            lower.contains('503') ||
-            lower.contains('504') ||
-            lower.contains('bad gateway') ||
-            lower.contains('gateway timeout') ||
-            lower.contains('service unavailable') ||
-            lower.contains('connection refused') ||
-            lower.contains('connection reset') ||
-            lower.contains('socketexception')) {
+        return ConnectionResult(ok: true, siteName: siteName, siteLogo: siteLogo);
+      }
+      if (saved.authToken.isEmpty) {
+        return ConnectionResult(
+          ok: false,
+          isPrivate: true,
+          needLogin: true,
+          siteName: siteName,
+          siteLogo: siteLogo,
+          message: '该站点已开启前台需登录访问，请登录账号',
+        );
+      }
+      try {
+        final user = await fetchAccountInfo(
+          origin: origin,
+          authToken: saved.authToken,
+          deviceCookie: saved.deviceCookie,
+        );
+        await manager.setCurrentUserForOrigin(origin, user);
+        return ConnectionResult(
+          ok: true,
+          isPrivate: true,
+          siteName: siteName,
+          siteLogo: siteLogo,
+        );
+      } catch (e) {
+        if (isPrivateAuthError(e)) {
+          await manager.clearAuthToken(origin: origin);
           return ConnectionResult(
             ok: false,
-            message: _formatConnectionError(appErr),
+            isPrivate: true,
+            needLogin: true,
+            siteName: siteName,
+            siteLogo: siteLogo,
+            message: '登录状态已失效，请重新登录',
           );
-        }
-
-        // 明确包含私有化或订阅密钥提示
-        if (msg.contains('私有化') || msg.contains('订阅密钥')) {
-          return ConnectionResult(ok: false, isPrivate: true, message: msg);
-        }
-
-        // TODO(清理v2兼容): 若 /api/provide/app 返回 404（早期 v2.x 服务端），兜底探测 /api/health 并降级为 v2。
-        // 停止支持 v2.x 时移除此 404 降级分支；服务端 /api/health 现已作为就绪/维护健康检查公开端点长期保留。
-        if (msg.contains('404')) {
-          final healthRes = await _send(
-            '$origin/api/health$query',
-            5000,
-            customKey: key,
-          );
-          if (healthRes.code == 0) {
-            await ServerCompat.instance.markFallbackV2(ServerConfigManager.hostScope(origin));
-            return const ConnectionResult(ok: true);
-          }
         }
         rethrow;
       }
-      return const ConnectionResult(ok: true);
     } catch (e) {
       if (isServiceMaintenanceError(e)) {
-        return const ConnectionResult(
-          ok: false,
-          message: '站点系统维护中，请稍后再试',
-        );
+        return const ConnectionResult(ok: false, message: '站点系统维护中，请稍后再试');
       }
       return ConnectionResult(ok: false, message: _formatConnectionError(e));
     } finally {
@@ -407,43 +488,170 @@ class HttpClient {
     }
   }
 
-  Future<bool> checkPrivateAccessValid({int timeoutMs = 5000}) async {
+  /// 调用站点 /api/login 并从 Set-Cookie 提取会话凭据
+  Future<LoginResult> login(
+    String baseUrl, {
+    required String userName,
+    required String password,
+    bool isTablet = false,
+  }) async {
+    final origin = _normalizeOrigin(baseUrl);
+    if (origin.isEmpty) {
+      return const LoginResult(ok: false, message: '请输入有效的软件源地址');
+    }
     final manager = ServerConfigManager.instance;
-    final cachedUrl = manager.getCachedServerUrl();
-    if (cachedUrl.isEmpty) return true;
-    final origin = ServerConfigManager.stripApiSuffix(
-      manager.normalizeRaw(cachedUrl),
-    );
-    if (origin.isEmpty || origin == 'https://' || origin == 'http://') {
-      return true;
-    }
-    final key = manager.provideKey;
-    if (key.isEmpty) {
-      return false;
-    }
+    final saved = manager.readSessionForOrigin(origin);
+    final cookie = buildAuthCookieHeader(deviceCookie: saved.deviceCookie);
+    final headers = await _buildHeaders(cookieOverride: cookie);
+    final url = '$origin/api/login';
+
+    SourceGuard.beginSkip();
     try {
-      await _send(
-        '$origin/api/provide/app',
-        timeoutMs,
-        customKey: key,
+      final res = await http
+          .post(
+            Uri.parse(url),
+            headers: headers,
+            body: jsonEncode({
+              'userName': userName.trim(),
+              'password': password,
+              'clientDevice': buildClientDevicePayload(isTablet: isTablet),
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      final apiRes = _handleResponse(
+        res,
+        url,
         interceptOnAuthFail: false,
+        requestOrigin: origin,
+        requestToken: '',
       );
-      return true;
+      if (apiRes.code != 0) {
+        return LoginResult(
+          ok: false,
+          message: apiRes.msg.isNotEmpty ? apiRes.msg : '登录失败，请检查账号或密码',
+        );
+      }
+      final setCookie = res.headers['set-cookie'];
+      final parsed = parseSetCookieHeaders(
+        setCookie != null ? [setCookie] : const [],
+      );
+      if (!parsed.hasAuthToken) {
+        return const LoginResult(ok: false, message: '登录成功但未收到会话凭据');
+      }
+      final deviceCookie = parsed.hasDeviceCookie
+          ? parsed.deviceCookie
+          : saved.deviceCookie;
+      AuthUser? user;
+      try {
+        user = await fetchAccountInfo(
+          origin: origin,
+          authToken: parsed.authToken,
+          deviceCookie: deviceCookie,
+        );
+      } catch (_) {}
+      return LoginResult(
+        ok: true,
+        authToken: parsed.authToken,
+        deviceCookie: deviceCookie,
+        user: user,
+      );
     } catch (e) {
-      return !isPrivateAuthError(e);
+      return LoginResult(ok: false, message: _formatConnectionError(e));
+    } finally {
+      SourceGuard.endSkip();
     }
   }
 
-  static bool isPrivateAuthError(Object e) {
-    if (e is HttpStatusException &&
-        (e.statusCode == 401 || e.statusCode == 403)) {
+  /// 获取当前登录账号信息
+  Future<AuthUser?> fetchAccountInfo({
+    String? origin,
+    String? authToken,
+    String? deviceCookie,
+    int timeoutMs = 8000,
+  }) async {
+    final manager = ServerConfigManager.instance;
+    final targetOrigin = origin != null && origin.trim().isNotEmpty
+        ? _normalizeOrigin(origin)
+        : manager.getOrigin();
+    if (targetOrigin.isEmpty) return null;
+    final token = authToken ?? manager.authToken;
+    if (token.isEmpty) return null;
+    final cookie = buildAuthCookieHeader(
+      authToken: token,
+      deviceCookie: deviceCookie ?? manager.deviceCookie,
+    );
+    final res = await _send(
+      '$targetOrigin/api/account/info',
+      timeoutMs,
+      cookieOverride: cookie,
+      interceptOnAuthFail: false,
+    );
+    if (res.code != 0 || res.data is! Map) {
+      return null;
+    }
+    final raw = res.data as Map;
+    return AuthUser.fromJson(raw.map((k, v) => MapEntry('$k', v)));
+  }
+
+  /// 退出当前站点登录态（保留设备 Cookie 以便下次登录复用同一设备槽位）
+  Future<void> logout() async {
+    final manager = ServerConfigManager.instance;
+    final origin = manager.getOrigin();
+    if (origin.isNotEmpty && manager.hasAuthToken) {
+      try {
+        final headers = await _buildHeaders();
+        await http
+            .post(Uri.parse('$origin/api/logout'), headers: headers)
+            .timeout(const Duration(seconds: 5));
+      } catch (_) {}
+    }
+    await manager.clearAuthToken();
+  }
+
+  Future<bool> checkPrivateAccessValid({int timeoutMs = 5000}) async {
+    final manager = ServerConfigManager.instance;
+    final origin = manager.getOrigin();
+    if (origin.isEmpty) return true;
+    final token = manager.authToken;
+    if (token.isEmpty) return false;
+    try {
+      final user = await fetchAccountInfo(
+        origin: origin,
+        authToken: token,
+        timeoutMs: timeoutMs,
+      );
+      if (user != null && origin == manager.getOrigin() && token == manager.authToken) {
+        await manager.setCurrentUserForOrigin(origin, user);
+      }
       return true;
+    } catch (e) {
+      if (isSessionInvalidError(e)) {
+        if (origin == manager.getOrigin() && token == manager.authToken) {
+          await manager.clearAuthToken(origin: origin);
+        }
+        return false;
+      }
+      return true;
+    }
+  }
+
+  /// 仅将 HTTP 401 或带明确后端鉴权标记的 403 判定为会话失效，避免反代临时 403 误清登录态
+  static bool isSessionInvalidError(Object e) {
+    if (e is HttpStatusException) {
+      return e.statusCode == 401 || (e.statusCode == 403 && e.isAuthFailure);
+    }
+    return false;
+  }
+
+  static bool isPrivateAuthError(Object e) {
+    if (e is HttpStatusException) {
+      return e.statusCode == 401 || (e.statusCode == 403 && e.isAuthFailure);
     }
     final msg = e.toString();
     return msg.contains('私有化') ||
-        msg.contains('订阅密钥') ||
-        msg.contains('HTTP 401') ||
-        msg.contains('HTTP 403');
+        msg.contains('请先登录') ||
+        msg.contains('请登录') ||
+        msg.contains('HTTP 401');
   }
 
   static bool isServiceMaintenanceError(Object e) {
@@ -461,85 +669,118 @@ class HttpClient {
     onMaintenance?.call(hint);
   }
 
-  static void _checkPrivateIntercept(
-    int statusCode,
-    dynamic body,
-    String errMsg,
-  ) {
-    if (statusCode != 401 && statusCode != 403) return;
+  static bool _isBackendAuthFailure(dynamic body, String errMsg) {
     final isPrivatePayload =
         body is Map &&
         body['data'] is Map &&
         body['data']['private_access'] == true;
-    if (isPrivatePayload ||
-        errMsg.contains('私有化') ||
-        errMsg.contains('订阅密钥')) {
-      SourceGuard.intercept();
+    if (isPrivatePayload) return true;
+    return errMsg.contains('私有化') ||
+        errMsg.contains('请先登录') ||
+        errMsg.contains('请登录') ||
+        errMsg.contains('禁用') ||
+        errMsg.contains('身份验证信息已失效') ||
+        errMsg.contains('登录已失效');
+  }
+
+  static void _checkPrivateIntercept(
+    int statusCode,
+    dynamic body,
+    String errMsg, {
+    required String requestOrigin,
+    required String requestToken,
+  }) {
+    if (SourceGuard.isSkipping || (statusCode != 401 && statusCode != 403)) {
+      return;
     }
+    final manager = ServerConfigManager.instance;
+    if (requestOrigin != manager.getOrigin() ||
+        requestToken != manager.authToken) {
+      return;
+    }
+    if (_isBackendAuthFailure(body, errMsg)) {
+      unawaited(manager.clearAuthToken(origin: requestOrigin));
+      SourceGuard.intercept(mode: 'login');
+    }
+  }
+
+  ApiResponse _handleResponse(
+    http.Response res,
+    String url, {
+    required bool interceptOnAuthFail,
+    required String requestOrigin,
+    required String requestToken,
+  }) {
+    if (res.statusCode != 200) {
+      String errMsg = 'HTTP ${res.statusCode}';
+      dynamic parsedBody;
+      try {
+        parsedBody = jsonDecode(utf8.decode(res.bodyBytes));
+        if (parsedBody is Map &&
+            parsedBody['msg'] != null &&
+            parsedBody['msg'].toString().isNotEmpty) {
+          errMsg = parsedBody['msg'].toString();
+        }
+      } catch (_) {}
+      final isAuthFailure = _isBackendAuthFailure(parsedBody, errMsg);
+      if (interceptOnAuthFail) {
+        _checkPrivateIntercept(
+          res.statusCode,
+          parsedBody,
+          errMsg,
+          requestOrigin: requestOrigin,
+          requestToken: requestToken,
+        );
+        _checkMaintenanceIntercept(res.statusCode, errMsg);
+      }
+      if (res.statusCode >= 500 && res.statusCode != 503) {
+        TelemetryReporter.instance.captureError(
+          HttpStatusException(
+            res.statusCode,
+            errMsg,
+            isAuthFailure: isAuthFailure,
+          ),
+          null,
+          'android.api',
+          {'http.status': '${res.statusCode}', 'url': url},
+        );
+      }
+      throw HttpStatusException(
+        res.statusCode,
+        errMsg,
+        isAuthFailure: isAuthFailure,
+      );
+    }
+    final body = jsonDecode(utf8.decode(res.bodyBytes));
+    if (body is Map<String, dynamic>) {
+      return ApiResponse.fromJson(body);
+    } else if (body is Map) {
+      return ApiResponse.fromJson(body.map((k, v) => MapEntry('$k', v)));
+    }
+    throw Exception('响应格式错误');
   }
 
   Future<ApiResponse> _send(
     String url,
     int timeoutMs, {
-    String? customKey,
+    String? cookieOverride,
     bool interceptOnAuthFail = true,
   }) async {
-    final userAgent = await _resolveUserAgent();
     final manager = ServerConfigManager.instance;
-    String deviceId = '';
-    try {
-      deviceId = await manager.getDeviceId();
-    } catch (_) {}
-    final key =
-        customKey ??
-        (manager.provideKey.isNotEmpty ? manager.provideKey : null);
+    final requestOrigin = manager.getOrigin();
+    final requestToken = manager.authToken;
+    final headers = await _buildHeaders(cookieOverride: cookieOverride);
     try {
       final res = await http
-          .get(
-            Uri.parse(url),
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'User-Agent': userAgent,
-              if (deviceId.isNotEmpty) 'X-Device-Id': deviceId,
-              if (deviceId.isNotEmpty) 'Device-Id': deviceId,
-              if (key != null && key.isNotEmpty) 'X-Provide-Key': key,
-            },
-          )
+          .get(Uri.parse(url), headers: headers)
           .timeout(Duration(milliseconds: timeoutMs));
-
-      if (res.statusCode != 200) {
-        String errMsg = 'HTTP ${res.statusCode}';
-        dynamic parsedBody;
-        try {
-          parsedBody = jsonDecode(utf8.decode(res.bodyBytes));
-          if (parsedBody is Map &&
-              parsedBody['msg'] != null &&
-              parsedBody['msg'].toString().isNotEmpty) {
-            errMsg = parsedBody['msg'].toString();
-          }
-        } catch (_) {}
-        if (interceptOnAuthFail) {
-          _checkPrivateIntercept(res.statusCode, parsedBody, errMsg);
-          _checkMaintenanceIntercept(res.statusCode, errMsg);
-        }
-        if (res.statusCode >= 500 && res.statusCode != 503) {
-          TelemetryReporter.instance.captureError(
-            HttpStatusException(res.statusCode, errMsg),
-            null,
-            'android.api',
-            {'http.status': '${res.statusCode}', 'url': url},
-          );
-        }
-        throw HttpStatusException(res.statusCode, errMsg);
-      }
-      final body = jsonDecode(utf8.decode(res.bodyBytes));
-      if (body is Map<String, dynamic>) {
-        return ApiResponse.fromJson(body);
-      } else if (body is Map) {
-        return ApiResponse.fromJson(body.map((k, v) => MapEntry('$k', v)));
-      }
-      throw Exception('响应格式错误');
+      return _handleResponse(
+        res,
+        url,
+        interceptOnAuthFail: interceptOnAuthFail,
+        requestOrigin: requestOrigin,
+        requestToken: requestToken,
+      );
     } catch (e) {
       if (e is Exception) rethrow;
       throw Exception('网络请求失败');

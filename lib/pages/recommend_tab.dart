@@ -11,12 +11,16 @@ import '../components/empty_state.dart';
 import '../components/film_row.dart';
 import '../components/home_category_capsules.dart';
 import '../components/home_daily_strip.dart';
+import '../components/home_live_fab.dart';
 import '../components/home_banner.dart';
+import '../utils/app_settings_manager.dart';
+import '../utils/app_toast.dart';
 import '../utils/favorite_manager.dart';
 
 /// 首页推荐 Tab，对齐 OHOS `RecommendTab.ets`
 class RecommendTab extends StatefulWidget {
   final String siteName;
+  final double bottomClearance;
   final VoidCallback? onOpenSearch;
   final void Function(int pid, String category)? onOpenLibrary;
   final VoidCallback? onOpenCharts;
@@ -24,6 +28,7 @@ class RecommendTab extends StatefulWidget {
   const RecommendTab({
     super.key,
     required this.siteName,
+    this.bottomClearance = 0,
     this.onOpenSearch,
     this.onOpenLibrary,
     this.onOpenCharts,
@@ -84,10 +89,7 @@ class _RecommendTabState extends State<RecommendTab> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(milliseconds: 1400)),
-    );
+    AppToast.show(context, message, duration: const Duration(milliseconds: 1400));
   }
 
   Future<void> _loadHome({required bool fromPull, bool showHint = false}) async {
@@ -317,7 +319,7 @@ class _RecommendTabState extends State<RecommendTab> {
                 children: [
                   Icon(Icons.search_rounded, size: 14, color: Color(0xBFFFFFFF)),
                   SizedBox(width: 6),
-                  Text('搜索', style: TextStyle(fontSize: 12, color: Color(0x8CFFFFFF))),
+                  Text('搜影片', style: TextStyle(fontSize: 12, color: Color(0x8CFFFFFF))),
                 ],
               ),
             ),
@@ -419,12 +421,14 @@ class _RecommendTabState extends State<RecommendTab> {
                   onSelectSubCategory: isCat ? (cat) => _openFilter(section.nav.id, '${cat.id}') : null,
                 );
               }),
-              const SizedBox(height: AppTheme.spaceSm),
+              SizedBox(height: AppTheme.spaceSm + widget.bottomClearance),
             ],
           ),
         ),
       );
     }
+
+    final showLiveFab = !_loading && _errorText.isEmpty && (_banners.isNotEmpty || sections.isNotEmpty);
 
     return Stack(
       children: [
@@ -435,6 +439,17 @@ class _RecommendTabState extends State<RecommendTab> {
           right: 0,
           child: _header(topInset, leftInset, rightInset, wide),
         ),
+        if (showLiveFab)
+          Positioned(
+            right: AppTheme.spaceLg + rightInset,
+            bottom: AppTheme.spaceLg + widget.bottomClearance,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: AppSettingsManager.instance.showHomeLiveFabNotifier,
+              builder: (_, enabled, _) => enabled
+                  ? HomeLiveFab(onTap: () => NavUtil.openLive(context))
+                  : const SizedBox.shrink(),
+            ),
+          ),
       ],
     );
   }

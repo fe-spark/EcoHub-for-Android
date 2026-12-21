@@ -5,9 +5,9 @@ import '../components/chart_leaderboard.dart';
 import '../components/empty_state.dart';
 import '../components/loading_view.dart';
 import '../models/film_models.dart';
+import '../utils/app_toast.dart';
 import '../utils/breakpoint.dart';
 import '../utils/favorite_manager.dart';
-import '../utils/nav_util.dart';
 import '../utils/source_guard.dart';
 
 class _ChartTabGroup {
@@ -32,14 +32,14 @@ class _ChartTabGroup {
 
 /// 榜单 Tab（按具体榜单胶囊切换焦点，统一呈现 Top 3 突出与后续紧凑排行）
 class ChartsTab extends StatefulWidget {
-  final VoidCallback? onOpenSearch;
   final ValueChanged<int>? onOpenLibrary;
+  final double bottomClearance;
   final Future<HomeData> Function()? homeLoader;
 
   const ChartsTab({
     super.key,
-    this.onOpenSearch,
     this.onOpenLibrary,
+    this.bottomClearance = 0,
     this.homeLoader,
   });
 
@@ -157,10 +157,7 @@ class _ChartsTabState extends State<ChartsTab> {
       _fetchLock = false;
     }
     if (showHint && ok && mounted) {
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已更新'), duration: Duration(milliseconds: 1200)),
-      );
+      AppToast.show(context, '已更新', duration: const Duration(milliseconds: 1200));
     }
   }
 
@@ -212,6 +209,7 @@ class _ChartsTabState extends State<ChartsTab> {
       ),
       child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
                 height: 44,
@@ -231,28 +229,6 @@ class _ChartsTabState extends State<ChartsTab> {
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
                             color: AppTheme.textPrimary,
-                          ),
-                        ),
-                      ),
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          if (widget.onOpenSearch != null) {
-                            widget.onOpenSearch!();
-                          } else {
-                            NavUtil.openSearch(context);
-                          }
-                        },
-                        child: Semantics(
-                          button: true,
-                          label: '搜索',
-                          child: const SizedBox(
-                            width: 36,
-                            height: 36,
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: Icon(Icons.search_rounded, size: 21, color: Color(0xD9FFFFFF)),
-                            ),
                           ),
                         ),
                       ),
@@ -340,7 +316,7 @@ class _ChartsTabState extends State<ChartsTab> {
         child: ListView(
           controller: _scroller,
           physics: _verticalPhysics,
-          padding: EdgeInsets.only(top: headerHeight + 14),
+          padding: EdgeInsets.only(top: headerHeight + 14, bottom: widget.bottomClearance),
           children: [
             ChartLeaderboard(
               title: activeGroup.title,

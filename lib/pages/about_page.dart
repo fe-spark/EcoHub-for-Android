@@ -4,6 +4,7 @@ import '../common/app_theme.dart';
 import '../components/page_header.dart';
 import '../components/app_icon.dart';
 import '../components/version_update_dialog.dart';
+import '../utils/app_toast.dart';
 import '../utils/app_version_util.dart';
 import '../utils/nav_util.dart';
 
@@ -111,9 +112,7 @@ class _AboutPageState extends State<AboutPage> {
       _isCheckingVersion = true;
     });
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('正在检查版本更新...')),
-    );
+    AppToast.show(context, '正在检查版本更新...');
 
     try {
       final info = await AppVersionUtil.checkUpdate(force: true);
@@ -128,30 +127,20 @@ class _AboutPageState extends State<AboutPage> {
           _showUpdateDialog = true;
         });
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('当前已是最新版本 (v$_appVersion)')),
-        );
+        AppToast.show(context, '当前已是最新版本 (v$_appVersion)');
       }
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _isCheckingVersion = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('检查版本失败，请稍后重试')),
-      );
+      AppToast.show(context, '检查版本失败，请稍后重试');
     }
   }
 
   void _copyToClipboard(String text) {
     Clipboard.setData(ClipboardData(text: text));
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('链接已复制到剪贴板'),
-        duration: Duration(milliseconds: 1500),
-      ),
-    );
+    AppToast.show(context, '链接已复制到剪贴板', duration: const Duration(milliseconds: 1500));
   }
 
   Widget _sectionTitle(String title) {

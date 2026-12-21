@@ -1,19 +1,25 @@
 import 'dart:convert';
 import 'dart:math';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../services/server_compat.dart';
+import 'auth_cookie_util.dart';
 
 const String _keyServerUrl = 'server_base_url';
 const String _keyServerHistory = 'server_url_history';
 const String _keyDeviceId = 'device_unique_id';
+const String _keyAuthTokenPrefix = 'auth_token';
+const String _keyDeviceCookiePrefix = 'device_cookie';
+const String _keyAuthUserPrefix = 'auth_user';
 const int _maxServerHistory = 10;
 
-/// 软件源配置管理器
+/// 软件源配置与账号会话管理器
 class ServerConfigManager {
   static final ServerConfigManager _instance = ServerConfigManager._internal();
   SharedPreferences? _pref;
   String _cachedUrl = '';
   String _cachedDeviceId = '';
+  String _cachedAuthToken = '';
+  String _cachedDeviceCookie = '';
+  AuthUser? _cachedUser;
 
   factory ServerConfigManager() => _instance;
   static ServerConfigManager get instance => _instance;
@@ -24,11 +30,116 @@ class ServerConfigManager {
     try {
       _pref = await SharedPreferences.getInstance();
       _cachedUrl = _pref?.getString(_keyServerUrl) ?? '';
-      await ServerCompat.instance.attachPreferences(storageScope());
+      _loadSessionFromPrefs(storageScope());
     } catch (_) {}
   }
 
   SharedPreferences? get preferences => _pref;
+
+  String get authToken => _cachedAuthToken;
+  String get deviceCookie => _cachedDeviceCookie;
+  AuthUser? get currentUser => _cachedUser;
+  bool get hasAuthToken => _cachedAuthToken.isNotEmpty;
+
+  String authCookieHeader({String? authTokenOverride, String? deviceCookieOverride}) {
+    return buildAuthCookieHeader(
+      authToken: authTokenOverride ?? _cachedAuthToken,
+      deviceCookie: deviceCookieOverride ?? _cachedDeviceCookie,
+    );
+  }
+
+  String _scopeKeyFor(String prefix, String scope) => scope.isEmpty ? '' : '$prefix@$scope';
+
+  void _loadSessionFromPrefs(String scope) {
+    if (scope.isEmpty) {
+      _cachedAuthToken = '';
+      _cachedDeviceCookie = '';
+      _cachedUser = null;
+      return;
+    }
+    _cachedAuthToken = _pref?.getString(_scopeKeyFor(_keyAuthTokenPrefix, scope)) ?? '';
+    _cachedDeviceCookie = _pref?.getString(_scopeKeyFor(_keyDeviceCookiePrefix, scope)) ?? '';
+    _cachedUser = AuthUser.decode(_pref?.getString(_scopeKeyFor(_keyAuthUserPrefix, scope)));
+  }
+
+  /// 读取指定站点的已存会话（用于切换或探测尚未保存的新源）
+  ({String authToken, String deviceCookie, AuthUser? user}) readSessionForOrigin(String origin) {
+    final scope = hostScope(stripApiSuffix(normalizeRaw(origin)));
+    if (scope.isEmpty) {
+      return (authToken: '', deviceCookie: '', user: null);
+    }
+    if (scope == storageScope()) {
+      return (
+        authToken: _cachedAuthToken,
+        deviceCookie: _cachedDeviceCookie,
+        user: _cachedUser,
+      );
+    }
+    return (
+      authToken: _pref?.getString(_scopeKeyFor(_keyAuthTokenPrefix, scope)) ?? '',
+      deviceCookie: _pref?.getString(_scopeKeyFor(_keyDeviceCookiePrefix, scope)) ?? '',
+      user: AuthUser.decode(_pref?.getString(_scopeKeyFor(_keyAuthUserPrefix, scope))),
+    );
+  }
+
+  Future<void> setAuthSessionForOrigin(
+    String origin, {
+    required String authToken,
+    String? deviceCookie,
+    AuthUser? user,
+  }) async {
+    if (_pref == null) await init();
+    final scope = hostScope(stripApiSuffix(normalizeRaw(origin)));
+    if (scope.isEmpty) return;
+
+    await _pref?.setString(_scopeKeyFor(_keyAuthTokenPrefix, scope), authToken);
+    if (deviceCookie != null && deviceCookie.isNotEmpty) {
+      await _pref?.setString(_scopeKeyFor(_keyDeviceCookiePrefix, scope), deviceCookie);
+    }
+    if (user != null) {
+      await _pref?.setString(_scopeKeyFor(_keyAuthUserPrefix, scope), user.encode());
+    } else {
+      await _pref?.remove(_scopeKeyFor(_keyAuthUserPrefix, scope));
+    }
+
+    if (scope == storageScope()) {
+      _cachedAuthToken = authToken;
+      if (deviceCookie != null && deviceCookie.isNotEmpty) {
+        _cachedDeviceCookie = deviceCookie;
+      }
+      _cachedUser = user;
+    }
+  }
+
+  Future<void> setCurrentUserForOrigin(String origin, AuthUser? user) async {
+    if (_pref == null) await init();
+    final scope = hostScope(stripApiSuffix(normalizeRaw(origin)));
+    if (scope.isEmpty) return;
+
+    if (user != null) {
+      await _pref?.setString(_scopeKeyFor(_keyAuthUserPrefix, scope), user.encode());
+    } else {
+      await _pref?.remove(_scopeKeyFor(_keyAuthUserPrefix, scope));
+    }
+    if (scope == storageScope()) {
+      _cachedUser = user;
+    }
+  }
+
+  Future<void> clearAuthToken({String? origin}) async {
+    if (_pref == null) await init();
+    final scope = origin != null && origin.trim().isNotEmpty
+        ? hostScope(stripApiSuffix(normalizeRaw(origin)))
+        : storageScope();
+    if (scope.isEmpty) return;
+
+    await _pref?.remove(_scopeKeyFor(_keyAuthTokenPrefix, scope));
+    await _pref?.remove(_scopeKeyFor(_keyAuthUserPrefix, scope));
+    if (scope == storageScope()) {
+      _cachedAuthToken = '';
+      _cachedUser = null;
+    }
+  }
 
   Future<String> getDeviceId() async {
     if (_cachedDeviceId.isNotEmpty) return _cachedDeviceId;
@@ -47,6 +158,7 @@ class ServerConfigManager {
     if (_cachedUrl.isNotEmpty) return _cachedUrl;
     if (_pref == null) await init();
     _cachedUrl = _pref?.getString(_keyServerUrl) ?? '';
+    _loadSessionFromPrefs(storageScope());
     return _cachedUrl;
   }
 
@@ -87,6 +199,27 @@ class ServerConfigManager {
     return origin.isNotEmpty ? '$origin/api' : '';
   }
 
+  bool isSameOrigin(String url) {
+    final origin = getOrigin().toLowerCase();
+    if (origin.isEmpty) return false;
+    final target = Uri.tryParse(url.trim());
+    final base = Uri.tryParse(origin);
+    if (target == null || base == null || !target.hasScheme || !base.hasScheme) {
+      return false;
+    }
+    return target.scheme.toLowerCase() == base.scheme.toLowerCase() &&
+        target.host.toLowerCase() == base.host.toLowerCase() &&
+        target.port == base.port;
+  }
+
+  /// 仅对同源请求附带登录 Cookie，防止会话凭据泄露给第三方域名
+  Map<String, String> authHeadersForUrl(String url) {
+    if (!isSameOrigin(url)) return const {};
+    final cookie = authCookieHeader();
+    if (cookie.isEmpty) return const {};
+    return {'Cookie': cookie};
+  }
+
   String resolveMediaUrl(String path) {
     if (path.isEmpty) return '';
     if (path.startsWith('http://') || path.startsWith('https://')) {
@@ -111,7 +244,7 @@ class ServerConfigManager {
   }
 
   Future<void> addServerHistory(String url) async {
-    final cleanUrl = normalizeRaw(url);
+    final cleanUrl = stripApiSuffix(normalizeRaw(url));
     if (cleanUrl.isEmpty) return;
     if (_pref == null) await init();
     try {
@@ -142,18 +275,26 @@ class ServerConfigManager {
   }
 
   Future<void> setServerUrl(String url) async {
-    final cleanUrl = normalizeRaw(url);
+    final cleanUrl = stripApiSuffix(normalizeRaw(url));
     _cachedUrl = cleanUrl;
     if (_pref == null) await init();
     await _pref?.setString(_keyServerUrl, cleanUrl);
     await addServerHistory(cleanUrl);
-    await ServerCompat.instance.switchHostScope(storageScope());
+    _loadSessionFromPrefs(storageScope());
   }
 
   Future<void> clearServerUrl() async {
+    final scope = storageScope();
     _cachedUrl = '';
+    _cachedAuthToken = '';
+    _cachedDeviceCookie = '';
+    _cachedUser = null;
     if (_pref == null) await init();
     await _pref?.remove(_keyServerUrl);
+    if (scope.isNotEmpty) {
+      await _pref?.remove(_scopeKeyFor(_keyAuthTokenPrefix, scope));
+      await _pref?.remove(_scopeKeyFor(_keyAuthUserPrefix, scope));
+    }
   }
 
   String normalizeRaw(String url) {
@@ -167,52 +308,7 @@ class ServerConfigManager {
     return cleanUrl;
   }
 
-  String get provideKey => extractProvideKey(_cachedUrl);
-
-  static String extractProvideKey(String url) {
-    if (url.isEmpty) return '';
-    final queryIndex = url.indexOf('?');
-    if (queryIndex < 0) return '';
-    final queryStr = url.substring(queryIndex + 1);
-    final pairs = queryStr.split('&');
-    for (final part in pairs) {
-      final eq = part.indexOf('=');
-      if (eq > 0) {
-        final k = part.substring(0, eq).trim();
-        if (k == 'key') {
-          return Uri.decodeComponent(part.substring(eq + 1).trim());
-        }
-      }
-    }
-    return '';
-  }
-
-  static String stripProvideKey(String url) {
-    if (url.isEmpty) return '';
-    final queryIndex = url.indexOf('?');
-    if (queryIndex < 0) return url;
-    final base = url.substring(0, queryIndex);
-    final queryStr = url.substring(queryIndex + 1);
-    final pairs = queryStr.split('&');
-    final kept = <String>[];
-    for (final part in pairs) {
-      final eq = part.indexOf('=');
-      final k = eq > 0 ? part.substring(0, eq).trim() : part.trim();
-      if (k != 'key') {
-        kept.add(part);
-      }
-    }
-    return kept.isNotEmpty ? '$base?${kept.join('&')}' : base;
-  }
-
-  static String buildServerUrl(String baseUrl, [String? key]) {
-    final cleanBase = stripProvideKey(baseUrl.trim());
-    final cleanKey = key?.trim() ?? '';
-    if (cleanKey.isEmpty) return cleanBase;
-    final sep = cleanBase.contains('?') ? '&' : '?';
-    return '$cleanBase${sep}key=${Uri.encodeComponent(cleanKey)}';
-  }
-
+  /// 解析站点根地址（移除查询参数、尾部斜杠与 `/api` 后缀）
   static String stripApiSuffix(String url) {
     var base = url.trim();
     final queryIndex = base.indexOf('?');
@@ -221,25 +317,6 @@ class ServerConfigManager {
     }
     while (base.endsWith('/')) {
       base = base.substring(0, base.length - 1);
-    }
-    // 兼容剥离 /api/provide/(app|tvbox|vod) 或 /provide/(app|tvbox|vod)
-    final lower = base.toLowerCase();
-    const suffixes = [
-      '/api/provide/app',
-      '/provide/app',
-      '/api/provide/tvbox',
-      '/provide/tvbox',
-      '/api/provide/vod',
-      '/provide/vod',
-    ];
-    for (final suffix in suffixes) {
-      if (lower.endsWith(suffix)) {
-        base = base.substring(0, base.length - suffix.length);
-        while (base.endsWith('/')) {
-          base = base.substring(0, base.length - 1);
-        }
-        break;
-      }
     }
     while (base.toLowerCase().endsWith('/api')) {
       base = base.substring(0, base.length - 4);

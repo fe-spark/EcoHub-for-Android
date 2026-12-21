@@ -1,17 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../common/app_theme.dart';
+import '../utils/app_toast.dart';
 import '../utils/server_config_manager.dart';
 import '../utils/source_guard.dart';
 import '../utils/site_heartbeat.dart';
+import '../utils/favorite_manager.dart';
+import '../utils/history_manager.dart';
 import '../api/http_client.dart';
 import '../api/film_api.dart';
 import '../components/app_icon.dart';
 import '../components/server_history_dialog.dart';
+import '../components/server_migration_tip.dart';
 import 'main_scaffold_page.dart';
-import 'qr_scan_page.dart';
 
-/// 软件源配置页，对齐 OHOS `ServerConfigPage`
+const int _maxInlineHistory = 3;
+
+/// 纯软件源配置页（探测到需登录站点后跳转至独立的 `LoginPage`）
 class ServerConfigPage extends StatefulWidget {
   final String mode;
 
@@ -50,62 +55,60 @@ class _ServerConfigPageState extends State<ServerConfigPage> {
 
   Future<void> _loadHistory() async {
     final list = await ServerConfigManager.instance.getServerHistory();
-    if (mounted) {
-      setState(() {
-        _serverHistory = list;
-      });
-    }
+    if (mounted) setState(() => _serverHistory = list);
   }
 
-  bool _isValidScannedUrl(String raw) {
-    if (raw.isEmpty || RegExp(r'\s').hasMatch(raw)) {
-      return false;
-    }
-    final lower = raw.toLowerCase();
-    if (lower.startsWith('http://') || lower.startsWith('https://')) {
-      return raw.length > 8;
-    }
-    return raw.contains('.');
+  String _currentOrigin(String raw) => raw.trim().isEmpty
+      ? ''
+      : ServerConfigManager.stripApiSuffix(ServerConfigManager.instance.normalizeRaw(raw.trim()));
+
+  String _displayHost(String url) {
+    final text = url.trim();
+    final lower = text.toLowerCase();
+    final stripped = lower.startsWith('https://')
+        ? text.substring(8)
+        : (lower.startsWith('http://') ? text.substring(7) : text);
+    final cleaned = stripped.replaceAll(RegExp(r'/+$'), '');
+    return cleaned.isEmpty ? url : cleaned;
   }
 
-  Future<void> _scanSourceCode() async {
-    if (_isLoading) return;
-    FocusScope.of(context).unfocus();
-    final scanned = await Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => const QrScanPage()),
-    );
-    if (!mounted || scanned == null) return;
-    final clean = scanned.trim();
-    if (clean.isEmpty) return;
-    if (!_isValidScannedUrl(clean)) {
-      _toast('未识别到有效的软件源地址');
-      return;
-    }
-    setState(() {
-      _controller.text = clean;
-    });
-    await _saveAndConnect();
-  }
-
-  Future<void> _saveAndConnect() async {
+  Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     final url = _controller.text.trim();
     if (url.isEmpty) {
       _toast('请输入软件源地址');
       return;
     }
+    final origin = _currentOrigin(url);
 
     setState(() => _isLoading = true);
     final res = await HttpClient.instance.testConnection(url);
     if (!mounted) return;
     setState(() => _isLoading = false);
 
+    if (res.needLogin) {
+      Navigator.of(context).pushNamed(
+        '/login',
+        arguments: {
+          'origin': origin,
+          'siteName': res.siteName,
+          'siteLogo': res.siteLogo,
+          'hint': res.message ?? '该站点已开启前台需登录访问，请登录账号',
+          'required': true,
+          'fromSourceConfig': true,
+        },
+      );
+      return;
+    }
+
     if (!res.ok) {
       _toast(res.message ?? '无法连接该源，请检查地址');
       return;
     }
 
-    await ServerConfigManager.instance.setServerUrl(url);
+    await ServerConfigManager.instance.setServerUrl(origin);
+    FavoriteManager.resetCache();
+    HistoryManager.resetCache();
     await _loadHistory();
     FilmApi.clearSiteConfig();
     SiteHeartbeat.instance.resetFailures();
@@ -120,7 +123,7 @@ class _ServerConfigPageState extends State<ServerConfigPage> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    AppToast.show(context, message);
   }
 
   void _onReconnectBack() {
@@ -135,148 +138,228 @@ class _ServerConfigPageState extends State<ServerConfigPage> {
 
   void _showHistoryDialog() {
     FocusScope.of(context).unfocus();
-    final currentFull = _controller.text.trim();
     showServerHistoryDialog(
       context: context,
       historyOf: () => _serverHistory,
-      currentUrl: currentFull,
-      onSelect: (item) {
-        setState(() {
-          _controller.text = item;
-        });
-      },
+      currentUrl: _controller.text.trim(),
+      onSelect: (item) => setState(() => _controller.text = item),
       onReload: _loadHistory,
       onToastCleared: () => _toast('已清空历史软件源'),
     );
   }
 
   Widget _brand({required bool landscape}) {
+    final frameSize = landscape ? 68.0 : 76.0;
+    final logoSize = landscape ? 56.0 : 64.0;
     final subtitle = _reconnect
         ? (landscape ? '软件源连接失败\n请重新接入' : '软件源连接失败，请检查后重新接入')
-        : (landscape ? '配置软件源后观影' : '配置软件源后即可观影');
-    final iconSize = landscape ? 72.0 : 88.0;
-    final iconRadius = landscape ? 16.0 : 20.0;
+        : '连接你的私有影音服务';
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        StartIconImage(size: iconSize, radius: iconRadius),
-        SizedBox(height: landscape ? 8 : 14),
+        // 外层微边框容器收束橙色图标视觉体量
+        Container(
+          width: frameSize,
+          height: frameSize,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: AppTheme.bgElevated,
+            borderRadius: BorderRadius.circular(landscape ? 18 : 20),
+            border: Border.all(color: AppTheme.border, width: 0.5),
+            boxShadow: const [
+              BoxShadow(color: Color(0x73000000), blurRadius: 18, offset: Offset(0, 6)),
+            ],
+          ),
+          child: StartIconImage(size: logoSize, radius: landscape ? 14.0 : 16.0),
+        ),
+        SizedBox(height: landscape ? 10 : 14),
         Text(
           'EcoHub',
-          style: TextStyle(
-            fontSize: landscape ? 22 : 26,
-            fontWeight: FontWeight.bold,
-            color: AppTheme.textPrimary,
-          ),
+          style: TextStyle(fontSize: landscape ? 22 : 24, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
         ),
-        SizedBox(height: landscape ? 4 : 6),
+        const SizedBox(height: 5),
         Text(
           subtitle,
           textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: landscape ? 11 : 13,
-            color: AppTheme.textSecondary,
-          ),
+          style: TextStyle(fontSize: landscape ? 11.5 : 12.5, color: AppTheme.textSecondary),
         ),
       ],
     );
   }
 
-  Widget _form({required bool landscape}) {
+  Widget _formCard({required bool landscape}) {
     final inputH = landscape ? 42.0 : 48.0;
+    final buttonH = landscape ? 42.0 : 46.0;
     final inputFont = landscape ? 13.0 : 14.0;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              '软件源地址',
-              style: TextStyle(fontSize: landscape ? 12 : 13, color: AppTheme.textSecondary),
+    return Container(
+      padding: EdgeInsets.all(landscape ? 14 : 16),
+      decoration: BoxDecoration(
+        color: AppTheme.bgElevated,
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        border: Border.all(color: AppTheme.border, width: 0.5),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '软件源地址',
+            style: TextStyle(fontSize: landscape ? 12 : 12.5, color: AppTheme.textSecondary),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            height: inputH,
+            decoration: BoxDecoration(
+              color: AppTheme.bgCard,
+              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+              border: Border.all(color: AppTheme.border, width: 0.5),
             ),
-            if (_serverHistory.isNotEmpty)
-              GestureDetector(
-                onTap: _showHistoryDialog,
-                child: Container(
-                  padding: EdgeInsets.symmetric(horizontal: landscape ? 6 : 8, vertical: landscape ? 3 : 4),
-                  decoration: BoxDecoration(
-                    color: AppTheme.accentSoft,
-                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.history_rounded, size: landscape ? 11 : 12, color: AppTheme.accent),
-                      const SizedBox(width: 4),
-                      Text(
-                        '历史记录 (${_serverHistory.length})',
-                        style: TextStyle(fontSize: landscape ? 11 : 12, color: AppTheme.accent),
-                      ),
-                    ],
+            child: Row(
+              children: [
+                SizedBox(
+                  width: landscape ? 34 : 38,
+                  height: inputH,
+                  child: const Icon(Icons.link_rounded, size: 16, color: AppTheme.textMuted),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _controller,
+                    style: TextStyle(fontSize: inputFont, color: AppTheme.textPrimary),
+                    cursorColor: AppTheme.accent,
+                    decoration: InputDecoration(
+                      hintText: '输入地址，如 https://example.com',
+                      hintStyle: TextStyle(fontSize: inputFont, color: AppTheme.textMuted),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.only(right: 10),
+                    ),
+                    textInputAction: TextInputAction.done,
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (_) => _submit(),
                   ),
                 ),
+                if (_controller.text.isNotEmpty)
+                  GestureDetector(
+                    onTap: () => setState(() => _controller.clear()),
+                    child: SizedBox(
+                      width: 34,
+                      height: inputH,
+                      child: const Icon(Icons.cancel_rounded, size: 15, color: AppTheme.textMuted),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          SizedBox(height: landscape ? 12 : 14),
+          SizedBox(
+            width: double.infinity,
+            height: buttonH,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.accent,
+                foregroundColor: AppTheme.textPrimary,
+                disabledBackgroundColor: AppTheme.accent.withValues(alpha: 0.5),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusMd)),
+                elevation: 0,
               ),
+              onPressed: _isLoading ? null : _submit,
+              child: Text(
+                _isLoading ? '正在连接...' : (_reconnect ? '重新接入' : '开始观影'),
+                style: TextStyle(fontSize: landscape ? 15 : 15.5, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _quickHistorySection() {
+    if (_serverHistory.isEmpty) return const SizedBox.shrink();
+    final current = _controller.text.trim();
+    final recent = _serverHistory.take(_maxInlineHistory).toList();
+    return Padding(
+      padding: const EdgeInsets.only(top: 18),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('最近使用', style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+                GestureDetector(
+                  onTap: _showHistoryDialog,
+                  child: Text('管理全部 (${_serverHistory.length})', style: const TextStyle(fontSize: 12, color: AppTheme.accent)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            decoration: BoxDecoration(
+              color: AppTheme.bgElevated,
+              borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+              border: Border.all(color: AppTheme.border, width: 0.5),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < recent.length; i++) ...[
+                  if (i > 0) Container(height: 0.5, color: AppTheme.border),
+                  _historyRow(recent[i], isCurrent: recent[i] == current),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _historyRow(String item, {required bool isCurrent}) {
+    return InkWell(
+      onTap: () => setState(() => _controller.text = item),
+      child: Container(
+        height: 44,
+        padding: const EdgeInsets.only(left: 14, right: 12),
+        child: Row(
+          children: [
+            Icon(Icons.history_rounded, size: 14, color: isCurrent ? AppTheme.accent : AppTheme.textMuted),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                _displayHost(item),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: isCurrent ? FontWeight.w500 : FontWeight.normal,
+                  color: isCurrent ? AppTheme.accent : AppTheme.textPrimary,
+                ),
+              ),
+            ),
+            if (isCurrent) ...[
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppTheme.accentSoft,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                ),
+                child: const Text(
+                  '当前',
+                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w500, color: AppTheme.accent),
+                ),
+              ),
+            ],
+            const SizedBox(width: 6),
+            const Icon(Icons.chevron_right_rounded, size: 16, color: AppTheme.textMuted),
           ],
         ),
-        SizedBox(height: landscape ? 6 : 8),
-        Container(
-          height: inputH,
-          padding: EdgeInsets.only(left: landscape ? 12 : 14, right: 4),
-          decoration: BoxDecoration(
-            color: AppTheme.bgCard,
-            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _controller,
-                  style: TextStyle(fontSize: inputFont, color: AppTheme.textPrimary),
-                  cursorColor: AppTheme.accent,
-                  decoration: InputDecoration(
-                    hintText: '请输入软件源地址',
-                    hintStyle: TextStyle(fontSize: inputFont, color: AppTheme.textMuted),
-                    border: InputBorder.none,
-                    isDense: true,
-                  ),
-                  textInputAction: TextInputAction.done,
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: (_) => _saveAndConnect(),
-                ),
-              ),
-              if (_controller.text.isNotEmpty)
-                GestureDetector(
-                  onTap: () => setState(() => _controller.clear()),
-                  child: SizedBox(
-                    width: landscape ? 32 : 36,
-                    height: inputH,
-                    child: Icon(Icons.cancel_rounded, size: landscape ? 15 : 16, color: AppTheme.textMuted),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        SizedBox(height: landscape ? 12 : 24),
-        SizedBox(
-          width: double.infinity,
-          height: inputH,
-          child: ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.accent,
-              foregroundColor: AppTheme.textPrimary,
-              disabledBackgroundColor: AppTheme.accent.withValues(alpha: 0.5),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusMd)),
-              elevation: 0,
-            ),
-            onPressed: _isLoading ? null : _saveAndConnect,
-            child: Text(
-              _isLoading ? '正在连接...' : (_reconnect ? '重新接入' : '开始观影'),
-              style: TextStyle(fontSize: landscape ? 15 : 16, fontWeight: FontWeight.bold),
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 
@@ -286,68 +369,19 @@ class _ServerConfigPageState extends State<ServerConfigPage> {
     final landscape = size.width > size.height;
     final canBack = !_reconnect && Navigator.canPop(context);
     final topBarHeight = landscape ? 36.0 : 48.0;
-    final verticalSafe = topBarHeight + 4;
 
     return PopScope(
       canPop: !_reconnect,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        _onReconnectBack();
+        if (!didPop) _onReconnectBack();
       },
       child: Scaffold(
         backgroundColor: AppTheme.bg,
         resizeToAvoidBottomInset: true,
         body: SafeArea(
-          child: Stack(
+          child: Column(
             children: [
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  return SingleChildScrollView(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                      child: Center(
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            landscape ? 16 : 24,
-                            verticalSafe,
-                            landscape ? 16 : 24,
-                            verticalSafe,
-                          ),
-                          child: landscape
-                              ? Row(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                    SizedBox(width: 160, child: _brand(landscape: true)),
-                                    const SizedBox(width: 28),
-                                    Expanded(
-                                      child: ConstrainedBox(
-                                        constraints: const BoxConstraints(maxWidth: 440),
-                                        child: _form(landscape: true),
-                                      ),
-                                    ),
-                                  ],
-                                )
-                              : Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    _brand(landscape: false),
-                                    const SizedBox(height: 28),
-                                    ConstrainedBox(
-                                      constraints: const BoxConstraints(maxWidth: 480),
-                                      child: _form(landscape: false),
-                                    ),
-                                  ],
-                                ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
+              SizedBox(
                 height: topBarHeight,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -359,11 +393,66 @@ class _ServerConfigPageState extends State<ServerConfigPage> {
                           onPressed: () => Navigator.pop(context),
                         ),
                       const Spacer(),
-                      IconButton(
-                        icon: Icon(Icons.qr_code_scanner_rounded, size: landscape ? 22 : 24, color: AppTheme.textPrimary),
-                        onPressed: _scanSourceCode,
-                      ),
                     ],
+                  ),
+                ),
+              ),
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => FocusScope.of(context).unfocus(),
+                  behavior: HitTestBehavior.translucent,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => SingleChildScrollView(
+                      padding: EdgeInsets.only(
+                        left: 20,
+                        right: 20,
+                        top: landscape ? 8 : 20,
+                        bottom: landscape ? 20 : 28,
+                      ),
+                      child: landscape
+                          ? ConstrainedBox(
+                              constraints: BoxConstraints(minHeight: (constraints.maxHeight - 28).clamp(0.0, double.infinity)),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  SizedBox(width: 172, child: _brand(landscape: true)),
+                                  const SizedBox(width: 28),
+                                  Expanded(
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(maxWidth: 440),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          _formCard(landscape: true),
+                                          _quickHistorySection(),
+                                          const ServerMigrationTip(),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _brand(landscape: false),
+                                const SizedBox(height: 24),
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(maxWidth: 460),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _formCard(landscape: false),
+                                      _quickHistorySection(),
+                                      const ServerMigrationTip(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
                   ),
                 ),
               ),

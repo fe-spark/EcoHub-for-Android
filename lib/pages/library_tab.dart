@@ -24,6 +24,7 @@ class LibraryTab extends StatefulWidget {
   final int targetPid;
   final String targetCategory;
   final int targetToken;
+  final double bottomClearance;
   final Future<List<CategoryItem>> Function()? navLoader;
 
   const LibraryTab({
@@ -32,6 +33,7 @@ class LibraryTab extends StatefulWidget {
     this.targetPid = 0,
     this.targetCategory = '',
     this.targetToken = 0,
+    this.bottomClearance = 0,
     this.navLoader,
   });
 
@@ -219,6 +221,7 @@ class _LibraryTabState extends State<LibraryTab> {
       ),
       child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
                 height: 44,
@@ -268,7 +271,7 @@ class _LibraryTabState extends State<LibraryTab> {
                         },
                         child: Semantics(
                           button: true,
-                          label: '搜索',
+                          label: '搜影片',
                           child: const SizedBox(
                             width: 36,
                             height: 36,
@@ -386,6 +389,7 @@ class _LibraryTabState extends State<LibraryTab> {
         reloadToken: _reloadToken,
         headerHeight: 0,
         embedded: true,
+        bottomClearance: widget.bottomClearance,
         onReset: () {
           if (mounted) {
             setState(() {

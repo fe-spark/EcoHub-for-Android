@@ -5,7 +5,7 @@ import '../../models/film_models.dart';
 import 'play_episode_grid.dart';
 import 'play_group_bar.dart';
 
-/// 半屏全部选集面板（支持换源、正逆序切换、大集数分组与高密度网格）
+/// 半屏全部选集面板（正逆序切换、大集数分组与高密度网格）
 class PlayEpisodeSheet extends StatefulWidget {
   final List<PlaySource> sources;
   final String playingSourceId;
@@ -14,7 +14,6 @@ class PlayEpisodeSheet extends StatefulWidget {
   final bool isReversed;
   final bool isSplit;
   final String remarks;
-  final ValueChanged<String>? onViewSource;
   final void Function(String sourceId, int index)? onSelectEpisode;
   final ValueChanged<bool>? onReversedChange;
 
@@ -27,7 +26,6 @@ class PlayEpisodeSheet extends StatefulWidget {
     this.isReversed = false,
     this.isSplit = false,
     this.remarks = '',
-    this.onViewSource,
     this.onSelectEpisode,
     this.onReversedChange,
   });
@@ -42,7 +40,6 @@ class PlayEpisodeSheet extends StatefulWidget {
     bool isReversed = false,
     bool isSplit = false,
     String remarks = '',
-    ValueChanged<String>? onViewSource,
     void Function(String sourceId, int index)? onSelectEpisode,
     ValueChanged<bool>? onReversedChange,
   }) {
@@ -75,10 +72,9 @@ class PlayEpisodeSheet extends StatefulWidget {
                 viewingSourceId: viewingSourceId,
                 episodeIndex: episodeIndex,
                 isReversed: isReversed,
-                isSplit: isSplit,
-                remarks: remarks,
-                onViewSource: onViewSource,
-                onSelectEpisode: onSelectEpisode,
+              isSplit: isSplit,
+              remarks: remarks,
+              onSelectEpisode: onSelectEpisode,
               onReversedChange: onReversedChange,
             ),
           ),
@@ -97,8 +93,6 @@ class _PlayEpisodeSheetState extends State<PlayEpisodeSheet> {
   final Map<String, int> _groupIndexes = {};
   final ScrollController _listScroller = ScrollController();
   final ScrollController _groupScroller = ScrollController();
-  final ScrollController _sourceScroller = ScrollController();
-  final Map<String, GlobalKey> _sourceKeys = {};
   final Map<int, GlobalKey> _groupKeys = {};
 
   @override
@@ -110,7 +104,6 @@ class _PlayEpisodeSheetState extends State<PlayEpisodeSheet> {
     _syncGroupFromPlayingEpisode();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _syncSourceBar(false);
       _syncGroupBar(false);
       _scrollToFocusedEpisode(false);
     });
@@ -120,7 +113,6 @@ class _PlayEpisodeSheetState extends State<PlayEpisodeSheet> {
   void dispose() {
     _listScroller.dispose();
     _groupScroller.dispose();
-    _sourceScroller.dispose();
     super.dispose();
   }
 
@@ -222,40 +214,6 @@ class _PlayEpisodeSheetState extends State<PlayEpisodeSheet> {
       _syncGroupBar(true);
       _scrollToFocusedEpisode(true);
     });
-  }
-
-  void _switchSource(String sourceId) {
-    if (sourceId == _viewingSourceId) return;
-    setState(() {
-      _viewingSourceId = sourceId;
-      _syncGroupFromPlayingEpisode();
-    });
-    widget.onViewSource?.call(sourceId);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _syncSourceBar(true);
-      _syncGroupBar(true);
-      _scrollToFocusedEpisode(true);
-    });
-  }
-
-  void _syncSourceBar(bool smooth, [bool allowRetry = true]) {
-    if (widget.sources.isEmpty) return;
-    final index = widget.sources.indexWhere((s) => s.id == _viewingSourceId);
-    if (index < 0) return;
-    for (final s in widget.sources) {
-      _sourceKeys.putIfAbsent(s.id, () => GlobalKey());
-    }
-    PlayEpisodeHelper.syncHorizontalFocus(
-      controller: _sourceScroller,
-      targetKey: _sourceKeys[_viewingSourceId],
-      fallbackOffset: () => index * 120.0,
-      smooth: smooth,
-      allowRetry: allowRetry,
-      retry: () {
-        if (mounted) _syncSourceBar(smooth, false);
-      },
-    );
   }
 
   void _syncGroupBar(bool smooth, [bool allowRetry = true]) {
@@ -361,16 +319,13 @@ class _PlayEpisodeSheetState extends State<PlayEpisodeSheet> {
     final visibleEps = _visibleEpisodes();
     final status = PlayEpisodeHelper.statusLabel(widget.remarks, total);
 
-    for (final s in widget.sources) {
-      _sourceKeys.putIfAbsent(s.id, () => GlobalKey());
-    }
-
     return Container(
       decoration: const BoxDecoration(
         color: AppTheme.bgElevated,
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // 1. 顶部标题栏：全部选集 + 状态副文案 + 右侧正逆序切换与关闭
           Padding(
@@ -429,27 +384,15 @@ class _PlayEpisodeSheetState extends State<PlayEpisodeSheet> {
             ),
           ),
 
-          // 2. 抽屉内播放源切换（多源时支持直接换源）
-          if (widget.sources.length > 1) ...[
-            PlaySourceStrip(
-              sources: widget.sources,
-              viewingSourceId: _viewingSourceId,
-              onViewSource: _switchSource,
-              scroller: _sourceScroller,
-              sourceKeys: _sourceKeys,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-            ),
-            const SizedBox(height: 8),
-          ],
-
-          // 3. 大选集分段分组胶囊 (>100集时显示)
+          // 2. 大选集分段分组胶囊 (>100集时显示)
           if (_needsGrouping()) ...[
             SizedBox(
+              width: double.infinity,
               height: 28,
               child: SingleChildScrollView(
                 controller: _groupScroller,
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [

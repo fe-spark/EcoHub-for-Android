@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../models/film_models.dart';
-import 'play_navigation.dart';
 import 'server_config_manager.dart';
 
 /// 统一格式化工具类
@@ -101,12 +100,8 @@ class FormatUtil {
   static String filmId(MovieBasicInfo film) {
     if (film.id > 0) return '${film.id}';
     final midText = text(film.mid);
-    if (midText.contains(':')) return midText;
-    final sid = film.sourceMid > 0 ? '${film.sourceMid}' : midText;
-    if (film.sourceId.isNotEmpty && sid.isNotEmpty && sid != '0') {
-      return PlayNavigation.livePlayHistoryId(film.sourceId, sid);
-    }
-    return sid;
+    if (midText.isNotEmpty && midText != '0') return midText;
+    return film.sourceMid > 0 ? '${film.sourceMid}' : '';
   }
 
   /// 根据图片 URL 动态生成防盗链与兼容性请求头（如 Bilibili、豆瓣等）
@@ -141,6 +136,7 @@ class FormatUtil {
 
     final headers = <String, String>{
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      ...ServerConfigManager.instance.authHeadersForUrl(url),
     };
     if (referer != null) {
       headers['Referer'] = referer;

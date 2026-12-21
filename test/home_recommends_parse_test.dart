@@ -71,56 +71,6 @@ void main() {
     expect(home.content[1].hot.map((m) => m.id), [103]);
   });
 
-  test('falls back to legacy content on v3.1.6 server without recommends', () {
-    final home = ApiParser.parseHome({
-      'banners': [],
-      'content': [
-        {
-          'nav': {'id': 2, 'pid': 0, 'name': '剧集', 'show': true},
-          'movies': [
-            {'id': 201, 'name': '剧集甲'},
-          ],
-          'hot': [],
-        },
-      ],
-    });
-
-    expect(home.content.length, 1);
-    expect(home.content[0].isCategory, isTrue);
-    expect(home.content[0].displayTitle, '剧集');
-    expect(home.content[0].movies.map((m) => m.id), [201]);
-  });
-
-  test('combines v3.1.7 recommends and legacy content categories', () {
-    final home = ApiParser.parseHome({
-      'banners': [],
-      'recommends': [
-        {
-          'id': 'rec_old',
-          'title': '豆瓣高分',
-          'items': [
-            {'id': 301, 'name': '高分甲'},
-          ],
-        },
-      ],
-      'content': [
-        {
-          'nav': {'id': 3, 'pid': 0, 'name': '动漫', 'show': true},
-          'movies': [
-            {'id': 302, 'name': '动漫乙'},
-          ],
-          'hot': [],
-        },
-      ],
-    });
-
-    expect(home.content.length, 2);
-    expect(home.content[0].isCategory, isFalse);
-    expect(home.content[0].displayTitle, '豆瓣高分');
-    expect(home.content[1].isCategory, isTrue);
-    expect(home.content[1].displayTitle, '动漫');
-  });
-
   test('ApiParser.parseMovie strips placeholder remarks like 播放 while preserving real status', () {
     expect(ApiParser.parseMovie({'id': 1, 'name': '体育', 'remarks': '播放'}).remarks, '');
     expect(ApiParser.parseMovie({'id': 2, 'name': '体育', 'remarks': '立即播放'}).remarks, '');

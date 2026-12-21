@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../common/app_theme.dart';
+import '../../utils/app_toast.dart';
 
 /// 播放失败覆盖层，对齐 OHOS `PlayerErrorPad`
 class PlayerErrorPad extends StatelessWidget {
@@ -39,10 +40,8 @@ class PlayerErrorPad extends StatelessWidget {
           TextButton(
             onPressed: () {
               Clipboard.setData(ClipboardData(text: errorText));
+              AppToast.show(context, '已复制报错信息');
               Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('已复制报错信息')),
-              );
             },
             child: const Text('复制', style: TextStyle(color: AppTheme.accent, fontWeight: FontWeight.bold)),
           ),

@@ -108,15 +108,18 @@ void main() {
       expect(config.noticeAppVersion, '1.0.0');
     });
 
-    test('parseMovie and parseHome with fallback', () {
+    test('parseMovie and parseHome from recommends', () {
       final json = {
         'banners': [
           {'id': '101', 'mid': 101, 'name': 'Banner Movie', 'year': '2026'}
         ],
-        'content': [
+        'recommends': [
           {
+            'id': 'cat_1',
+            'kind': 'category',
+            'title': '电影',
             'nav': {'id': 1, 'name': '电影', 'show': true},
-            'movies': [
+            'items': [
               {'id': 1001, 'name': 'Movie 1', 'year': '2025', 'cName': '科幻'}
             ],
             'hot': []
@@ -244,15 +247,7 @@ void main() {
       expect(manager.normalizeRaw('http://eco.fe-spark.cn/'), 'http://eco.fe-spark.cn');
       expect(ServerConfigManager.stripApiSuffix('https://eco.fe-spark.cn/api'), 'https://eco.fe-spark.cn');
       expect(ServerConfigManager.stripApiSuffix('https://eco.fe-spark.cn/api/'), 'https://eco.fe-spark.cn');
-      expect(ServerConfigManager.stripApiSuffix('https://eco.fe-spark.cn/api/provide/app'), 'https://eco.fe-spark.cn');
-      expect(ServerConfigManager.stripApiSuffix('https://eco.fe-spark.cn/api/provide/app/'), 'https://eco.fe-spark.cn');
-      expect(ServerConfigManager.stripApiSuffix('https://eco.fe-spark.cn/api/provide/tvbox?key=abc'), 'https://eco.fe-spark.cn');
-      expect(ServerConfigManager.stripApiSuffix('https://eco.fe-spark.cn/api/provide/vod?key=abc'), 'https://eco.fe-spark.cn');
-      expect(ServerConfigManager.extractProvideKey('https://eco.fe-spark.cn/api/provide/app?key=mykey'), 'mykey');
-      expect(ServerConfigManager.stripProvideKey('https://eco.fe-spark.cn/api/provide/app?key=mykey'), 'https://eco.fe-spark.cn/api/provide/app');
-      expect(ServerConfigManager.buildServerUrl('https://eco.fe-spark.cn/api/provide/app', 'mykey'), 'https://eco.fe-spark.cn/api/provide/app?key=mykey');
-      expect(ServerConfigManager.buildServerUrl('https://eco.fe-spark.cn/api/provide/app?key=oldkey', 'mykey'), 'https://eco.fe-spark.cn/api/provide/app?key=mykey');
-      expect(ServerConfigManager.buildServerUrl('https://eco.fe-spark.cn/api/provide/app', ''), 'https://eco.fe-spark.cn/api/provide/app');
+      expect(ServerConfigManager.stripApiSuffix('https://eco.fe-spark.cn/api?foo=bar'), 'https://eco.fe-spark.cn');
     });
 
     test('testConnection empty url returns invalid message', () async {
@@ -277,11 +272,15 @@ void main() {
       expect(res.message, contains('私有化'));
     });
 
-    test('isPrivateAuthError matches HTTP 401/403 regardless of localized msg', () {
+    test('isPrivateAuthError matches HTTP 401 and backend auth 403 only', () {
       expect(HttpClient.isPrivateAuthError(const HttpStatusException(401, 'Unauthorized')), true);
-      expect(HttpClient.isPrivateAuthError(const HttpStatusException(403, 'Forbidden')), true);
+      expect(HttpClient.isPrivateAuthError(const HttpStatusException(403, 'Forbidden')), false);
+      expect(
+        HttpClient.isPrivateAuthError(const HttpStatusException(403, '账号已禁用', isAuthFailure: true)),
+        true,
+      );
       expect(HttpClient.isPrivateAuthError(const HttpStatusException(502, 'Bad Gateway')), false);
-      expect(HttpClient.isPrivateAuthError(Exception('私有化订阅密钥错误')), true);
+      expect(HttpClient.isPrivateAuthError(Exception('请先登录账号')), true);
     });
 
     test('isServiceMaintenanceError matches HTTP 503', () {

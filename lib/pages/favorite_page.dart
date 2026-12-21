@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../common/app_theme.dart';
 import '../models/film_models.dart';
+import '../utils/app_toast.dart';
 import '../utils/breakpoint.dart';
 import '../utils/format_util.dart';
 import '../utils/favorite_manager.dart';
@@ -38,19 +39,51 @@ class _FavoritePageState extends State<FavoritePage> {
     super.dispose();
   }
 
+  bool _loggedIn = false;
+
   Future<void> _reload() async {
-    final list = await FavoriteManager.list();
+    final loggedIn = FavoriteManager.isCloud;
+    if (!loggedIn) {
+      if (mounted) {
+        setState(() {
+          _loggedIn = false;
+          _list = [];
+          _loading = false;
+        });
+      }
+      return;
+    }
+    try {
+      final list = await FavoriteManager.list(force: true);
+      if (mounted) {
+        setState(() {
+          _loggedIn = true;
+          _list = list;
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loggedIn = true;
+          _loading = false;
+        });
+        _toast('读取收藏失败，请稍后重试');
+      }
+    }
+  }
+
+  Future<void> _openLogin() async {
+    await Navigator.of(context).pushNamed('/login', arguments: {'required': false});
     if (mounted) {
-      setState(() {
-        _list = list;
-        _loading = false;
-      });
+      setState(() => _loading = true);
+      await _reload();
     }
   }
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    AppToast.show(context, message);
   }
 
   void _confirmClear() {
@@ -68,9 +101,13 @@ class _FavoritePageState extends State<FavoritePage> {
           TextButton(
             onPressed: () async {
               Navigator.pop(dialogCtx);
-              await FavoriteManager.clear();
-              await _reload();
-              _toast('已清空收藏');
+              try {
+                await FavoriteManager.clear();
+                await _reload();
+                _toast('已清空收藏');
+              } catch (_) {
+                _toast('清空收藏失败，请稍后重试');
+              }
             },
             child: const Text('清空', style: TextStyle(color: AppTheme.danger, fontWeight: FontWeight.bold)),
           ),
@@ -80,6 +117,7 @@ class _FavoritePageState extends State<FavoritePage> {
   }
 
   String _subInfo(FavoriteItem item) {
+    if (item.unavailable) return '该影片已不可用，可左滑删除';
     final parts = <String>[];
     if (item.cName.isNotEmpty) parts.add(item.cName);
     if (item.year.isNotEmpty) parts.add(item.year);
@@ -173,14 +211,23 @@ class _FavoritePageState extends State<FavoritePage> {
         ),
       ),
       onDismissed: (_) async {
-        await FavoriteManager.remove(item.id);
-        _toast('已取消收藏');
+        try {
+          await FavoriteManager.remove(item.id);
+          _toast('已取消收藏');
+        } catch (_) {
+          _toast('取消收藏失败，请稍后重试');
+          _reload();
+        }
       },
       child: Material(
         color: AppTheme.bgCard,
         borderRadius: BorderRadius.circular(AppTheme.radiusLg),
         child: InkWell(
           onTap: () {
+            if (item.unavailable) {
+              _toast('影片已下架');
+              return;
+            }
             NavUtil.openPlay(context, item.id, title: item.name).then((_) => _reload());
           },
           borderRadius: BorderRadius.circular(AppTheme.radiusLg),
@@ -204,7 +251,11 @@ class _FavoritePageState extends State<FavoritePage> {
                               item.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: item.unavailable ? AppTheme.textSecondary : AppTheme.textPrimary,
+                              ),
                             ),
                             const SizedBox(height: 4),
                             Text(
@@ -257,14 +308,31 @@ class _FavoritePageState extends State<FavoritePage> {
           children: [
             PageHeader(
               title: '我的收藏',
-              rightText: _list.isNotEmpty ? '清空' : '',
+              rightText: _loggedIn && _list.isNotEmpty ? '清空' : '',
               rightTextColor: AppTheme.danger,
               onRight: _confirmClear,
             ),
             Expanded(
               child: _loading
                   ? const Center(child: CircularProgressIndicator(color: AppTheme.accent))
-                  : RefreshIndicator(
+                  : !_loggedIn
+                      ? EmptyState(
+                          title: '登录后查看收藏',
+                          subtitle: '登录账号后可跨设备同步你的收藏',
+                          icon: Icons.star_outline_rounded,
+                          action: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.accent,
+                              foregroundColor: AppTheme.textPrimary,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusMd)),
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
+                            ),
+                            onPressed: _openLogin,
+                            child: const Text('登录', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                          ),
+                        )
+                      : RefreshIndicator(
                       onRefresh: _reload,
                       color: AppTheme.accent,
                       backgroundColor: AppTheme.bgCard,

@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../common/app_theme.dart';
 import '../../models/film_models.dart';
+import '../../services/play_source_probe.dart';
 
 /// 选集计算与通用交互辅助工具（主面板与半屏抽屉复用）
 class PlayEpisodeHelper {
@@ -130,9 +131,11 @@ class PlayEpisodeHelper {
   }
 }
 
-/// 紧凑单行横向播放源切换条（去除独立大标题行，节省首屏高度）
+/// 横向播放源切换条：多线路时展示固定高度双行卡片（避免测速回填造成宽度跳动），单线路保持紧凑胶囊
 class PlaySourceStrip extends StatelessWidget {
   static const double stripHeight = 34.0;
+  static const double cardHeight = 56.0;
+  static const double cardMinWidth = 108.0;
 
   final List<PlaySource> sources;
   final String viewingSourceId;
@@ -141,6 +144,10 @@ class PlaySourceStrip extends StatelessWidget {
   final double rightInset;
   final Map<String, GlobalKey>? sourceKeys;
   final EdgeInsetsGeometry? padding;
+  final Map<String, SourceProbeResult>? probeBySourceId;
+  final Set<String>? probingSourceIds;
+  final String preferredSourceId;
+  final bool isProbing;
 
   const PlaySourceStrip({
     super.key,
@@ -151,9 +158,30 @@ class PlaySourceStrip extends StatelessWidget {
     this.rightInset = 0,
     this.sourceKeys,
     this.padding,
+    this.probeBySourceId,
+    this.probingSourceIds,
+    this.preferredSourceId = '',
+    this.isProbing = false,
   });
 
-  Widget _buildSourceChip(PlaySource source) {
+  bool get _useCards => sources.length > 1 && probeBySourceId != null;
+
+  Color _probeColor(SourceProbeResult? res, bool testing, bool preferred) {
+    if (testing) return AppTheme.accent;
+    if (res == null) return AppTheme.textMuted;
+    switch (res.status) {
+      case ProbeStatus.ok:
+        return preferred ? const Color(0xFF4ADE80) : const Color(0xFF34D399);
+      case ProbeStatus.timeout:
+        return const Color(0xFFFBBF24);
+      case ProbeStatus.unreachable:
+        return AppTheme.danger;
+      case ProbeStatus.skipped:
+        return AppTheme.textMuted;
+    }
+  }
+
+  Widget _buildSingleChip(PlaySource source) {
     final active = viewingSourceId == source.id;
     return InkWell(
       key: sourceKeys?[source.id],
@@ -164,13 +192,15 @@ class PlaySourceStrip extends StatelessWidget {
         constraints: const BoxConstraints(maxWidth: 240),
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
-          color: active ? AppTheme.accent : AppTheme.bgCard,
+          color: active ? AppTheme.accentSoft : AppTheme.bgCard,
           borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-          border: active ? null : Border.all(width: 0.5, color: AppTheme.border),
+          border: Border.all(
+            width: active ? 1.2 : 0.5,
+            color: active ? AppTheme.accent : AppTheme.border,
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Flexible(
@@ -186,20 +216,107 @@ class PlaySourceStrip extends StatelessWidget {
               ),
             ),
             if (source.linkList.isNotEmpty) ...[
-              const SizedBox(width: 3),
-              Transform.translate(
-                offset: const Offset(0, -3),
-                child: Text(
-                  '${source.linkList.length}',
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w500,
-                    color: active ? const Color(0xD9FFFFFF) : AppTheme.textMuted,
-                  ),
-                ),
+              const SizedBox(width: 4),
+              Text(
+                '${source.linkList.length}',
+                style: const TextStyle(fontSize: 10, color: AppTheme.textMuted),
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSourceCard(PlaySource source) {
+    final active = viewingSourceId == source.id;
+    final testing = probingSourceIds?.contains(source.id) ?? false;
+    final probe = probeBySourceId?[source.id];
+    final probeLabel = formatProbeLabel(probe, testing: testing, pending: isProbing);
+    final isPreferred = preferredSourceId.isNotEmpty && preferredSourceId == source.id && probe?.status == ProbeStatus.ok;
+    final metricColor = _probeColor(probe, testing, isPreferred);
+
+    return InkWell(
+      key: sourceKeys?[source.id],
+      onTap: () => onViewSource?.call(source.id),
+      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+      child: Container(
+        height: cardHeight,
+        constraints: const BoxConstraints(minWidth: cardMinWidth),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: active ? AppTheme.accentSoft : AppTheme.bgCard,
+          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+          border: Border.all(
+            width: active ? 1.2 : 0.5,
+            color: active ? AppTheme.accent : AppTheme.border,
+          ),
+        ),
+        child: IntrinsicWidth(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                source.name,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: active ? FontWeight.bold : FontWeight.w500,
+                  color: active ? AppTheme.textPrimary : AppTheme.textSecondary,
+                  height: 1.15,
+                ),
+                maxLines: 1,
+                softWrap: false,
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  if (source.linkList.isNotEmpty) ...[
+                    Text(
+                      '${source.linkList.length}集',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: active ? const Color(0xCCFFFFFF) : AppTheme.textMuted,
+                        height: 1.1,
+                      ),
+                      maxLines: 1,
+                      softWrap: false,
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      if (probeLabel.isNotEmpty) ...[
+                        Container(
+                          width: 5,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            color: metricColor.withValues(alpha: probe == null && !testing ? 0.45 : 1),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                      ],
+                      Text(
+                        probeLabel.isNotEmpty ? probeLabel : '—',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: isPreferred ? FontWeight.w600 : FontWeight.normal,
+                          color: probeLabel.isNotEmpty ? metricColor : AppTheme.textMuted,
+                          height: 1.1,
+                        ),
+                        maxLines: 1,
+                        softWrap: false,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -212,7 +329,8 @@ class PlaySourceStrip extends StatelessWidget {
     }
 
     return SizedBox(
-      height: stripHeight,
+      width: double.infinity,
+      height: _useCards ? cardHeight : stripHeight,
       child: SingleChildScrollView(
         controller: scroller,
         scrollDirection: Axis.horizontal,
@@ -222,7 +340,7 @@ class PlaySourceStrip extends StatelessWidget {
           children: [
             for (int i = 0; i < sources.length; i++) ...[
               if (i > 0) const SizedBox(width: 8),
-              _buildSourceChip(sources[i]),
+              _useCards ? _buildSourceCard(sources[i]) : _buildSingleChip(sources[i]),
             ],
           ],
         ),

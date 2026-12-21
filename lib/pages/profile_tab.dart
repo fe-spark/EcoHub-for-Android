@@ -2,15 +2,22 @@ import 'package:flutter/material.dart';
 import '../common/app_theme.dart';
 import '../models/film_models.dart';
 import '../api/film_api.dart';
+import '../api/http_client.dart';
+import '../utils/app_toast.dart';
+import '../utils/auth_cookie_util.dart';
 import '../utils/server_config_manager.dart';
 import '../utils/source_guard.dart';
 import '../utils/app_version_util.dart';
+import '../utils/favorite_manager.dart';
+import '../utils/history_manager.dart';
 import '../utils/nav_util.dart';
 import '../components/profile_site_card.dart';
 
 /// 我的 Tab，对齐 OHOS `ProfileTab.ets`
 class ProfileTab extends StatefulWidget {
-  const ProfileTab({super.key});
+  final double bottomClearance;
+
+  const ProfileTab({super.key, this.bottomClearance = 0});
 
   @override
   State<ProfileTab> createState() => _ProfileTabState();
@@ -19,6 +26,7 @@ class ProfileTab extends StatefulWidget {
 class _ProfileTabState extends State<ProfileTab> {
   BasicConfig _config = BasicConfig();
   String _sourceUrl = '';
+  AuthUser? _user;
   AppUpdateInfo _updateInfo = AppUpdateInfo(
     currentVersion: '',
     latestVersion: '',
@@ -78,12 +86,27 @@ class _ProfileTabState extends State<ProfileTab> {
 
   Future<void> _reload() async {
     final url = await ServerConfigManager.instance.getServerUrl();
+    final savedUser = ServerConfigManager.instance.currentUser;
+    if (mounted) {
+      setState(() {
+        _sourceUrl = url;
+        _user = savedUser;
+      });
+    }
     try {
       final config = await FilmApi.getSiteConfig(force: false);
+      AuthUser? freshUser = savedUser;
+      if (ServerConfigManager.instance.hasAuthToken) {
+        try {
+          freshUser = await HttpClient.instance.fetchAccountInfo() ?? savedUser;
+          await ServerConfigManager.instance.setCurrentUserForOrigin(url, freshUser);
+        } catch (_) {}
+      }
       if (mounted) {
         setState(() {
           _sourceUrl = url;
           _config = config;
+          _user = freshUser;
         });
       }
     } catch (_) {
@@ -93,6 +116,43 @@ class _ProfileTabState extends State<ProfileTab> {
         });
       }
     }
+  }
+
+  Future<void> _confirmLogout() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: AppTheme.bgElevated,
+        title: const Text('退出登录', style: TextStyle(color: AppTheme.textPrimary, fontSize: 16)),
+        content: const Text('确定退出当前站点的账号登录吗？', style: TextStyle(color: AppTheme.textSecondary, fontSize: 14)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: const Text('取消', style: TextStyle(color: AppTheme.textMuted)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            child: const Text('退出', style: TextStyle(color: AppTheme.danger, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await HttpClient.instance.logout();
+    FavoriteManager.resetCache();
+    HistoryManager.resetCache();
+    FilmApi.clearSiteConfig();
+    if (!mounted) return;
+    if (_config.privateAccess) {
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        '/login',
+        (route) => false,
+        arguments: {'required': true, 'hint': '已退出登录，请重新登录'},
+      );
+      return;
+    }
+    setState(() => _user = null);
+    AppToast.show(context, '已退出登录');
   }
 
   String _sourceHost() {
@@ -181,6 +241,105 @@ class _ProfileTabState extends State<ProfileTab> {
     );
   }
 
+  Widget _buildAccountCard() {
+    final loggedIn = ServerConfigManager.instance.hasAuthToken;
+    final label = loggedIn
+        ? (_user?.displayName.isNotEmpty == true ? _user!.displayName : '已登录')
+        : '未登录';
+    final sub = loggedIn
+        ? ((_user?.email.isNotEmpty == true && _user!.email != label)
+            ? _user!.email
+            : ((_user?.userName.isNotEmpty == true && _user!.userName != label) ? _user!.userName : ''))
+        : '同步当前源收藏与历史';
+    final initial = label.isNotEmpty ? label.characters.first.toUpperCase() : 'U';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: AppTheme.spaceLg, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppTheme.bgElevated,
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        border: Border.all(color: const Color(0x14FFFFFF), width: 0.5),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: loggedIn ? AppTheme.accentSoft : AppTheme.bgCard,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: loggedIn
+                ? Text(
+                    initial,
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppTheme.accent),
+                  )
+                : const Icon(Icons.person_outline_rounded, size: 18, color: AppTheme.textMuted),
+          ),
+          const SizedBox(width: AppTheme.spaceMd),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: AppTheme.textPrimary),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (sub.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    sub,
+                    style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Material(
+            color: loggedIn ? const Color(0x1FFF4D4F) : AppTheme.accentSoft,
+            borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+              onTap: () {
+                if (loggedIn) {
+                  _confirmLogout();
+                } else {
+                  Navigator.pushNamed(
+                    context,
+                    '/login',
+                    arguments: {
+                      'siteName': _config.siteName,
+                      'siteLogo': ServerConfigManager.instance.resolveMediaUrl(_config.logo),
+                      'required': false,
+                    },
+                  ).then((_) => _reload());
+                }
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                child: Text(
+                  loggedIn ? '退出登录' : '登录账号',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: loggedIn ? AppTheme.danger : AppTheme.accent,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _menuLine() {
     return const Padding(
       padding: EdgeInsets.only(left: 64),
@@ -198,11 +357,11 @@ class _ProfileTabState extends State<ProfileTab> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: AppTheme.contentMaxWidth),
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(
+              padding: EdgeInsets.fromLTRB(
                 AppTheme.spaceLg,
                 0,
                 AppTheme.spaceLg,
-                AppTheme.spaceLg,
+                AppTheme.spaceLg + widget.bottomClearance,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -247,6 +406,12 @@ class _ProfileTabState extends State<ProfileTab> {
                     child: Column(
                       children: [
                         _buildMenuRow(
+                          icon: Icons.live_tv_rounded,
+                          title: '电视直播',
+                          onTap: () => NavUtil.openLive(context),
+                        ),
+                        _menuLine(),
+                        _buildMenuRow(
                           icon: Icons.play_circle_fill_rounded,
                           title: '自定义播放',
                           onTap: () => NavUtil.openCustomPlayer(context),
@@ -277,6 +442,8 @@ class _ProfileTabState extends State<ProfileTab> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: AppTheme.spaceLg),
+                  _buildAccountCard(),
                 ],
               ),
             ),

@@ -9,6 +9,7 @@ import 'player_loading_card.dart';
 /// 播放器覆盖层控制栏组件（全量对齐鸿蒙端 PlayerSkin）
 class PlayerSkinView extends StatelessWidget {
   final bool isFull;
+  final bool isLive;
   final bool edgeHud;
   final bool showHud;
   final bool showBack;
@@ -44,6 +45,7 @@ class PlayerSkinView extends StatelessWidget {
   final VoidCallback onToggleMute;
   final VoidCallback onSpeed;
   final VoidCallback onRetry;
+  final VoidCallback? onReconnect;
   final VoidCallback? onErrorDetail;
   final VoidCallback? onPrev;
   final VoidCallback? onNext;
@@ -57,6 +59,7 @@ class PlayerSkinView extends StatelessWidget {
   const PlayerSkinView({
     super.key,
     required this.isFull,
+    this.isLive = false,
     this.edgeHud = false,
     required this.showHud,
     this.showBack = true,
@@ -92,6 +95,7 @@ class PlayerSkinView extends StatelessWidget {
     required this.onToggleMute,
     required this.onSpeed,
     required this.onRetry,
+    this.onReconnect,
     this.onErrorDetail,
     this.onPrev,
     this.onNext,
@@ -177,7 +181,7 @@ class PlayerSkinView extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (isFull) ...[
+                if (isFull && !isLive) ...[
                   _buildCircleBtn(label: '-10', onTap: onSeekBack10),
                   const SizedBox(width: 28),
                 ],
@@ -198,7 +202,7 @@ class PlayerSkinView extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (isFull) ...[
+                if (isFull && !isLive) ...[
                   const SizedBox(width: 28),
                   _buildCircleBtn(label: '+10', onTap: onSeekFwd10),
                 ],
@@ -257,6 +261,7 @@ class PlayerSkinView extends StatelessWidget {
             errorText: errorText,
             cinemaHud: _cinemaHud,
             isFull: isFull,
+            isLive: isLive,
             isPlaying: isPlaying,
             muted: muted,
             currentPosition: currentPosition,
@@ -277,13 +282,14 @@ class PlayerSkinView extends StatelessWidget {
             onToggleFull: onToggleFull,
             onToggleMute: onToggleMute,
             onSpeed: onSpeed,
+            onReconnect: onReconnect,
             onSeekStart: onSeekStart,
             onSeekProgress: onSeekProgress,
             onSeekEnd: onSeekEnd,
             onSeekTo: onSeekTo,
           ),
         ),
-        if (isReady && !isOpening && !showHud && errorText.isEmpty && castDeviceName.isEmpty && totalDuration.inMilliseconds > 0)
+        if (!isLive && isReady && !isOpening && !showHud && errorText.isEmpty && castDeviceName.isEmpty && totalDuration.inMilliseconds > 0)
           Positioned(
             left: 0,
             right: 0,
@@ -320,6 +326,7 @@ class PlayerSkinView extends StatelessWidget {
             right: 0,
             child: PlayerTopBar(
               isFull: isFull,
+              isLive: isLive,
               showHud: showHud,
               errorText: errorText,
               title: title,

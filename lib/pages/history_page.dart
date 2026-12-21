@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../common/app_theme.dart';
 import '../models/film_models.dart';
+import '../utils/app_toast.dart';
 import '../utils/format_util.dart';
 import '../utils/history_manager.dart';
 import '../utils/server_config_manager.dart';
@@ -40,12 +41,19 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   Future<void> _reload() async {
-    final list = await HistoryManager.list();
-    if (mounted) {
-      setState(() {
-        _list = list;
-        _loading = false;
-      });
+    try {
+      final list = await HistoryManager.list();
+      if (mounted) {
+        setState(() {
+          _list = list;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _loading = false);
+        AppToast.show(context, '读取观看历史失败，请稍后重试');
+      }
     }
   }
 
@@ -64,12 +72,16 @@ class _HistoryPageState extends State<HistoryPage> {
           TextButton(
             onPressed: () async {
               Navigator.pop(dialogCtx);
-              await HistoryManager.clear();
-              await _reload();
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('已清空观看历史')),
-                );
+              try {
+                await HistoryManager.clear();
+                await _reload();
+                if (mounted) {
+                  AppToast.show(context, '已清空观看历史');
+                }
+              } catch (_) {
+                if (mounted) {
+                  AppToast.show(context, '清空观看历史失败，请稍后重试');
+                }
               }
             },
             child: const Text('清空', style: TextStyle(color: AppTheme.danger, fontWeight: FontWeight.bold)),
@@ -82,19 +94,26 @@ class _HistoryPageState extends State<HistoryPage> {
   void _confirmDelete(HistoryItem item) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         backgroundColor: AppTheme.bgElevated,
         title: const Text('删除记录', style: TextStyle(color: AppTheme.textPrimary, fontSize: 16)),
         content: Text('确定删除「${item.name}」吗？', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 14)),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogCtx),
             child: const Text('取消', style: TextStyle(color: AppTheme.textMuted)),
           ),
           TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-              HistoryManager.remove(item.id).then((_) => _reload());
+            onPressed: () async {
+              Navigator.pop(dialogCtx);
+              try {
+                await HistoryManager.remove(item.id);
+                await _reload();
+              } catch (_) {
+                if (mounted) {
+                  AppToast.show(context, '删除记录失败，请稍后重试');
+                }
+              }
             },
             child: const Text('删除', style: TextStyle(color: AppTheme.danger, fontWeight: FontWeight.bold)),
           ),
@@ -104,6 +123,10 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   void _openPlay(HistoryItem item) {
+    if (item.unavailable) {
+      AppToast.show(context, '影片已下架');
+      return;
+    }
     NavUtil.openPlay(
       context,
       item.id,
@@ -210,17 +233,21 @@ class _HistoryPageState extends State<HistoryPage> {
                                                 children: [
                                                   Text(
                                                     item.name,
-                                                    style: const TextStyle(
+                                                    style: TextStyle(
                                                       fontSize: 16,
                                                       fontWeight: FontWeight.bold,
-                                                      color: AppTheme.textPrimary,
+                                                      color: item.unavailable ? AppTheme.textSecondary : AppTheme.textPrimary,
                                                     ),
                                                     maxLines: 1,
                                                     overflow: TextOverflow.ellipsis,
                                                   ),
                                                   const SizedBox(height: 4),
                                                   Text(
-                                                    '${item.sourceName} · ${item.episode}',
+                                                    item.unavailable
+                                                        ? '该影片已不可用，可手动删除'
+                                                        : (item.sourceName.isNotEmpty
+                                                            ? '${item.sourceName} · ${item.episode}'
+                                                            : (item.episode.isNotEmpty ? item.episode : '继续观看')),
                                                     style: const TextStyle(
                                                       fontSize: 12,
                                                       color: AppTheme.textSecondary,
@@ -254,11 +281,11 @@ class _HistoryPageState extends State<HistoryPage> {
                                                   child: GestureDetector(
                                                     onTap: () => _openPlay(item),
                                                     child: Text(
-                                                      FormatUtil.progress(item.currentTime, item.duration),
-                                                      style: const TextStyle(
+                                                      item.unavailable ? '已下架' : FormatUtil.progress(item.currentTime, item.duration),
+                                                      style: TextStyle(
                                                         fontSize: 12,
                                                         fontWeight: FontWeight.w600,
-                                                        color: AppTheme.accent,
+                                                        color: item.unavailable ? AppTheme.textMuted : AppTheme.accent,
                                                       ),
                                                       maxLines: 1,
                                                       overflow: TextOverflow.ellipsis,

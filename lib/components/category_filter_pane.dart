@@ -4,6 +4,7 @@ import '../common/app_theme.dart';
 import '../models/film_models.dart';
 import '../api/film_api.dart';
 import '../api/http_client.dart';
+import '../utils/app_toast.dart';
 import '../utils/source_guard.dart';
 import '../utils/favorite_manager.dart';
 import '../utils/breakpoint.dart';
@@ -29,6 +30,7 @@ class CategoryFilterPane extends StatefulWidget {
   final int resetToken;
   final double headerHeight;
   final bool embedded;
+  final double bottomClearance;
   final ValueChanged<int>? onTotalChange;
   final VoidCallback? onReset;
   final ValueChanged<bool>? onTabsCollapseChange;
@@ -43,6 +45,7 @@ class CategoryFilterPane extends StatefulWidget {
     this.resetToken = 0,
     this.headerHeight = 0,
     this.embedded = false,
+    this.bottomClearance = 0,
     this.onTotalChange,
     this.onReset,
     this.onTabsCollapseChange,
@@ -323,9 +326,7 @@ class _CategoryFilterPaneState extends State<CategoryFilterPane> {
           });
         }
         if (fromPull && ok && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('已更新')),
-          );
+          AppToast.show(context, '已更新');
         }
       }
     }
@@ -449,7 +450,11 @@ class _CategoryFilterPaneState extends State<CategoryFilterPane> {
             ],
           ),
         ),
-        ScrollFab(visible: _showTopFab, onClickFab: _scrollToTop),
+        ScrollFab(
+          visible: _showTopFab,
+          onClickFab: _scrollToTop,
+          bottomPadding: widget.bottomClearance > 0 ? widget.bottomClearance : AppTheme.spaceLg,
+        ),
       ],
     );
   }
@@ -503,11 +508,15 @@ class _CategoryFilterPaneState extends State<CategoryFilterPane> {
       ),
       SliverToBoxAdapter(
         child: SizedBox(
-          height: 40,
-          child: Center(
-            child: Text(
-              _loadingMore ? '加载中...' : (_current >= _pageCount ? '没有更多了' : ''),
-              style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+          height: 40 + widget.bottomClearance,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                _loadingMore ? '加载中...' : (_current >= _pageCount ? '没有更多了' : ''),
+                style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+              ),
             ),
           ),
         ),

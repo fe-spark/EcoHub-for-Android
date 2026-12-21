@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import '../../api/film_api.dart';
 import '../../models/film_models.dart';
-import '../../services/server_compat.dart';
 import '../../utils/app_settings_manager.dart';
 import '../../utils/danmaku_selection_manager.dart';
 import 'danmaku_parallax.dart';
@@ -277,7 +276,7 @@ class _PlayerDanmakuLayerState extends State<PlayerDanmakuLayer>
 
     final injected = widget.debugComments;
     if (injected == null &&
-        (!ServerCompat.instance.canDanmaku || widget.filmId.trim().isEmpty)) {
+        widget.filmId.trim().isEmpty) {
       _lastFilmId = '';
       _lastMeta = null;
       _lastHadSelection = false;

@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../common/app_theme.dart';
 import '../../types/dlna_types.dart';
+import '../../utils/app_toast.dart';
 import '../../utils/format_util.dart';
 import '../../services/cast_session.dart';
 
@@ -89,9 +90,7 @@ class _PlayerCastHudState extends State<PlayerCastHud> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(pause ? '设备不支持暂停' : '设备不支持继续播放')),
-        );
+        AppToast.show(context, pause ? '设备不支持暂停' : '设备不支持继续播放');
       }
     } finally {
       if (mounted) setState(() => _transportBusy = false);
@@ -107,9 +106,7 @@ class _PlayerCastHudState extends State<PlayerCastHud> {
       await s.seek(target);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('设备不支持进度拖动')),
-        );
+        AppToast.show(context, '设备不支持进度拖动');
       }
     }
   }
