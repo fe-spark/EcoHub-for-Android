@@ -94,11 +94,14 @@ class HttpClient {
 
   Future<String> _resolveUserAgent() async {
     if (_userAgent.isNotEmpty) return _userAgent;
+    final prefix = Platform.isAndroid
+        ? 'EcoHub-Android'
+        : (Platform.isIOS ? 'EcoHub-iOS' : 'EcoHub-App');
     try {
       final version = await AppVersionUtil.getVersionName();
-      _userAgent = version.isNotEmpty ? 'EcoHub-App/$version' : 'EcoHub-App';
+      _userAgent = version.isNotEmpty ? '$prefix/$version' : prefix;
     } catch (_) {
-      _userAgent = 'EcoHub-App';
+      _userAgent = prefix;
     }
     return _userAgent;
   }

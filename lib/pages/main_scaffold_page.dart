@@ -6,7 +6,6 @@ import '../utils/server_config_manager.dart';
 import '../utils/site_heartbeat.dart';
 import '../utils/source_guard.dart';
 import '../utils/app_version_util.dart';
-import '../api/http_client.dart';
 import '../components/notice_dialog.dart';
 import '../components/version_update_dialog.dart';
 import '../components/loading_view.dart';
@@ -168,7 +167,6 @@ class _MainScaffoldPageState extends State<MainScaffoldPage> with WidgetsBinding
 
     // 对齐 OHOS Index.aboutToAppear: 走 loadSite(false) 直接复用开屏自检探测缓存，避免二次 loading
     await _loadSite(false);
-    HttpClient.instance.trackView('browse', '', 'IndexPage');
     SiteHeartbeat.instance.start();
   }
 

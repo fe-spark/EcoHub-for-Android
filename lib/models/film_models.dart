@@ -69,7 +69,7 @@ class TelemetryConfig {
   final double sentryTracesSampleRate;
 
   const TelemetryConfig({
-    this.analyticsEnabled = true,
+    this.analyticsEnabled = false,
     this.sentryEnabled = false,
     this.sentryDsn = '',
     this.sentryEnvironment = 'production',
@@ -89,7 +89,7 @@ class TelemetryConfig {
     return TelemetryConfig(
       analyticsEnabled: json['analyticsEnabled'] is bool
           ? json['analyticsEnabled'] as bool
-          : true,
+          : false,
       sentryEnabled: sentry['enabled'] == true,
       sentryDsn: '${sentry['dsn'] ?? ''}'.trim(),
       sentryEnvironment: '${sentry['environment'] ?? 'production'}'.trim().isNotEmpty

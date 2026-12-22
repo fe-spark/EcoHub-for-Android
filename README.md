@@ -9,7 +9,7 @@
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter&logoColor=white)](https://flutter.dev/)
 [![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-blue)](./LICENSE)
 
-**EcoHub 的 Android 原生客户端（当前版本 `1.3.0+15`）**
+**EcoHub 的 Android 原生客户端（当前版本 `1.3.1+16`）**
 
 [下载安装](#下载安装) · [功能特性](#功能特性) · [快速上手](#快速上手) · [本地开发](#本地开发) · [EcoHub 主仓库](https://github.com/fe-spark/EcoHub) · [EcoHub for OHOS](https://github.com/fe-spark/EcoHub-for-OHOS)
 
