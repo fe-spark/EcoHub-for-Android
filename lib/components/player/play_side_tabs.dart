@@ -26,6 +26,7 @@ class PlaySideTabs extends StatelessWidget {
   final int episodeIndex;
   final bool isSplit;
   final double rightInset;
+  final double bottomInset;
   final ValueChanged<String> onViewSource;
   final void Function(String sourceId, int index) onSelectEpisode;
   final bool relateLoading;
@@ -65,6 +66,7 @@ class PlaySideTabs extends StatelessWidget {
     required this.episodeIndex,
     this.isSplit = false,
     this.rightInset = 0,
+    this.bottomInset = 0,
     required this.onViewSource,
     required this.onSelectEpisode,
     required this.relateLoading,
@@ -135,7 +137,7 @@ class PlaySideTabs extends StatelessWidget {
     return FilmGrid(
       films: related,
       columns: columns,
-      padding: EdgeInsets.fromLTRB(12, 4, 12 + rightInset, 12),
+      padding: EdgeInsets.fromLTRB(12, 4, 12 + rightInset, bottomInset > 0 ? bottomInset + 8.0 : 12.0),
       onClickFilm: onOpenRelated,
     );
   }
@@ -156,6 +158,7 @@ class PlaySideTabs extends StatelessWidget {
       episodeIndex: episodeIndex,
       isSplit: isSplit,
       rightInset: rightInset,
+      bottomInset: bottomInset,
       canDanmaku: canDanmaku,
       danmakuEnabled: danmakuEnabled,
       danmakuStatus: danmakuStatus,

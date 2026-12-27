@@ -6,6 +6,7 @@ import AVFoundation
 @main
 @objc class AppDelegate: FlutterAppDelegate {
   private var pipManager: Any?
+  private var displayChannel: FlutterMethodChannel?
 
   override func application(
     _ application: UIApplication,
@@ -29,7 +30,41 @@ import AVFoundation
       }
     }
 
+    registerDisplayChannel()
+
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  /// 注册显示安全区方向通道：iOS 横屏对称 viewPadding 下用于识别灵动岛/刘海实际所在侧
+  private func registerDisplayChannel() {
+    guard let registrar = self.registrar(forPlugin: "IosDisplayCutoutPlugin") else { return }
+    let channel = FlutterMethodChannel(name: "com.ecohub.ecohub/display", binaryMessenger: registrar.messenger())
+    channel.setMethodCallHandler { (call, result) in
+      guard call.method == "getCutoutSide" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let orientation: UIInterfaceOrientation
+      if #available(iOS 13.0, *) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        orientation = scenes.first(where: { $0.activationState == .foregroundActive })?.interfaceOrientation
+          ?? scenes.first?.interfaceOrientation
+          ?? .unknown
+      } else {
+        orientation = UIApplication.shared.statusBarOrientation
+      }
+      switch orientation {
+      // UIInterfaceOrientation.landscapeRight 表示 Home 条在右，灵动岛/刘海在左
+      case .landscapeRight:
+        result("left")
+      // UIInterfaceOrientation.landscapeLeft 表示 Home 条在左，灵动岛/刘海在右
+      case .landscapeLeft:
+        result("right")
+      default:
+        result("none")
+      }
+    }
+    displayChannel = channel
   }
 
   override func application(

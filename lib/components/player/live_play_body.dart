@@ -5,6 +5,7 @@ import '../../components/player/play_side_tabs.dart';
 import '../../models/film_models.dart';
 import '../../services/play_source_probe.dart';
 import '../../utils/breakpoint.dart';
+import '../../utils/cutout_insets.dart';
 
 /// 播放页主体布局（分屏与非分屏）
 class LivePlayBody extends StatelessWidget {
@@ -91,7 +92,13 @@ class LivePlayBody extends StatelessWidget {
     return (screenWidth * 0.38).clamp(280.0, 360.0);
   }
 
-  Widget _buildSideTabs(BuildContext context, {required int columns, bool split = false, double rightInset = 0}) {
+  Widget _buildSideTabs(
+    BuildContext context, {
+    required int columns,
+    bool split = false,
+    double rightInset = 0,
+    double bottomInset = 0,
+  }) {
     return PlaySideTabs(
       activeTab: activeTab,
       onTabChange: onTabChange,
@@ -108,6 +115,7 @@ class LivePlayBody extends StatelessWidget {
       episodeIndex: episodeIndex,
       isSplit: split,
       rightInset: rightInset,
+      bottomInset: bottomInset,
       onViewSource: onViewSource,
       onSelectEpisode: onSelectEpisode,
       relateLoading: relateLoading,
@@ -134,9 +142,16 @@ class LivePlayBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: CutoutInsets.instance,
+      builder: (context, _) => _buildBody(context),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
     final media = MediaQuery.of(context);
     final isLandscape = media.size.width > media.size.height && media.size.height > 0;
-    final viewPadding = media.viewPadding;
+    final viewPadding = CutoutInsets.instance.resolve(media.viewPadding, media.size);
     final topInset = viewPadding.top;
     final bottomInset = viewPadding.bottom;
     final leftInset = viewPadding.left;
@@ -149,9 +164,10 @@ class LivePlayBody extends StatelessWidget {
         Expanded(
           child: Container(
             height: double.infinity,
-            color: isFull ? Colors.black : AppTheme.bg,
+            color: (isFull || isLandscape) ? Colors.black : AppTheme.bg,
             padding: EdgeInsets.only(
-              top: (isFull || isLandscape) ? 0.0 : topInset,
+              top: isFull ? 0.0 : topInset,
+              left: (!isFull && isLandscape) ? leftInset : 0.0,
             ),
             child: Column(
               children: [
@@ -165,12 +181,12 @@ class LivePlayBody extends StatelessWidget {
                       padding: EdgeInsets.only(
                         left: leftInset,
                         right: rightInset,
-                        bottom: bottomInset,
                       ),
                       child: _buildSideTabs(
                         context,
                         columns: Breakpoint.gridColsOf(media.size.width),
                         split: false,
+                        bottomInset: bottomInset,
                       ),
                     ),
                   ),
@@ -193,13 +209,14 @@ class LivePlayBody extends StatelessWidget {
             ),
             padding: EdgeInsets.only(
               top: topInset,
-              bottom: bottomInset,
+              right: rightInset,
             ),
             child: _buildSideTabs(
               context,
               columns: 2,
               split: true,
-              rightInset: rightInset,
+              rightInset: 0,
+              bottomInset: bottomInset,
             ),
           ),
       ],

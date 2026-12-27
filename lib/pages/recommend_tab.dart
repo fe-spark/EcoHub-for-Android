@@ -47,6 +47,7 @@ class _RecommendTabState extends State<RecommendTab> {
   int _dailyBatchIndex = 0;
   bool _loading = true;
   bool _fetchLock = false;
+  bool _liveEnabled = FilmApi.currentSiteConfig?.liveEnabled ?? true;
   String _errorText = '';
   double _headerAlpha = 0;
   int _reloadToken = 0;
@@ -58,6 +59,9 @@ class _RecommendTabState extends State<RecommendTab> {
     FavoriteManager.preload();
     _scrollController.addListener(_onScroll);
     SourceGuard.onReconnect(_onReconnect);
+    FilmApi.onConfigChange(_onSiteConfigChange);
+    final cachedCfg = FilmApi.currentSiteConfig;
+    if (cachedCfg != null) _liveEnabled = cachedCfg.liveEnabled;
     _loadHome(fromPull: false);
   }
 
@@ -66,7 +70,14 @@ class _RecommendTabState extends State<RecommendTab> {
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     SourceGuard.offReconnect(_onReconnect);
+    FilmApi.offConfigChange(_onSiteConfigChange);
     super.dispose();
+  }
+
+  void _onSiteConfigChange(BasicConfig cfg) {
+    if (mounted && _liveEnabled != cfg.liveEnabled) {
+      setState(() => _liveEnabled = cfg.liveEnabled);
+    }
   }
 
   void _onReconnect() {
@@ -428,7 +439,7 @@ class _RecommendTabState extends State<RecommendTab> {
       );
     }
 
-    final showLiveFab = !_loading && _errorText.isEmpty && (_banners.isNotEmpty || sections.isNotEmpty);
+    final showLiveFab = _liveEnabled && !_loading && _errorText.isEmpty && (_banners.isNotEmpty || sections.isNotEmpty);
 
     return Stack(
       children: [
