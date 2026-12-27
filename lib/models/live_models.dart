@@ -145,3 +145,61 @@ class LiveChannelsPage {
     );
   }
 }
+
+/// 单个 EPG 节目项
+class LiveEpgProgram {
+  final int start;
+  final int end;
+  final String title;
+  final String desc;
+
+  const LiveEpgProgram({
+    this.start = 0,
+    this.end = 0,
+    this.title = '',
+    this.desc = '',
+  });
+
+  factory LiveEpgProgram.fromJson(Map<String, dynamic> json) {
+    return LiveEpgProgram(
+      start: int.tryParse('${json['start'] ?? 0}') ?? 0,
+      end: int.tryParse('${json['end'] ?? 0}') ?? 0,
+      title: '${json['title'] ?? ''}'.trim(),
+      desc: '${json['desc'] ?? ''}'.trim(),
+    );
+  }
+}
+
+/// 频道当前及下一档 EPG 节目
+class LiveEpgNow {
+  final LiveEpgProgram? current;
+  final LiveEpgProgram? next;
+  final double progress;
+
+  const LiveEpgNow({
+    this.current,
+    this.next,
+    this.progress = 0,
+  });
+
+  factory LiveEpgNow.fromJson(Map<String, dynamic> json) {
+    final rawCurrent = json['current'];
+    final rawNext = json['next'];
+    final rawProgress = json['progress'];
+    final prog = rawProgress is num ? rawProgress.toDouble() : double.tryParse('$rawProgress') ?? 0.0;
+    return LiveEpgNow(
+      current: rawCurrent is Map ? LiveEpgProgram.fromJson(Map<String, dynamic>.from(rawCurrent)) : null,
+      next: rawNext is Map ? LiveEpgProgram.fromJson(Map<String, dynamic>.from(rawNext)) : null,
+      progress: prog.clamp(0.0, 1.0),
+    );
+  }
+}
+
+/// 格式化 Unix 秒时间戳为 HH:mm
+String formatEpgTime(int epochSec) {
+  if (epochSec <= 0) return '--:--';
+  final dt = DateTime.fromMillisecondsSinceEpoch(epochSec * 1000).toLocal();
+  final hh = dt.hour.toString().padLeft(2, '0');
+  final mm = dt.minute.toString().padLeft(2, '0');
+  return '$hh:$mm';
+}

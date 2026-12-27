@@ -30,4 +30,53 @@ class LiveApi {
     }
     return LiveChannelsPage.fromJson(res.data);
   }
+
+  /// 批量获取频道当前节目与进度
+  static Future<Map<String, LiveEpgNow>> getEpgNow(
+    List<String> keys, {
+    int timeoutMs = 10000,
+  }) async {
+    final clean = keys.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    if (clean.isEmpty) return const {};
+    final res = await HttpClient.instance.get(
+      ServerCompat.instance.endpoint(ApiEndpoint.liveEpgNow),
+      params: {'keys': clean.join(',')},
+      timeoutMs: timeoutMs,
+    );
+    if (res.code != 0 || res.data is! Map) {
+      return const {};
+    }
+    final out = <String, LiveEpgNow>{};
+    final map = res.data as Map;
+    map.forEach((key, value) {
+      if (value is Map) {
+        out['$key'] = LiveEpgNow.fromJson(Map<String, dynamic>.from(value));
+      }
+    });
+    return out;
+  }
+
+  /// 获取单频道当日节目单
+  static Future<List<LiveEpgProgram>> getChannelEpg(
+    String key, {
+    int timeoutMs = 10000,
+  }) async {
+    final trimmed = key.trim();
+    if (trimmed.isEmpty) return const [];
+    final res = await HttpClient.instance.get(
+      ServerCompat.instance.endpoint(ApiEndpoint.liveEpg),
+      params: {'key': trimmed},
+      timeoutMs: timeoutMs,
+    );
+    if (res.code != 0 || res.data is! Map) {
+      return const [];
+    }
+    final raw = (res.data as Map)['programs'];
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => LiveEpgProgram.fromJson(Map<String, dynamic>.from(e)))
+        .where((e) => e.title.isNotEmpty)
+        .toList();
+  }
 }

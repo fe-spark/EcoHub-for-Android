@@ -7,6 +7,7 @@ import '../common/app_theme.dart';
 import '../components/empty_state.dart';
 import '../components/live/live_channel_panel.dart';
 import '../components/live/live_control_panel.dart';
+import '../components/live/live_epg_controller.dart';
 import '../components/live/live_feed_controller.dart';
 import '../components/live/live_probe_controller.dart';
 import '../components/live/live_stream_switch.dart';
@@ -30,6 +31,7 @@ class _LivePlayPageState extends State<LivePlayPage> {
   final TextEditingController _searchController = TextEditingController();
   final LiveFeedController _feed = LiveFeedController();
   final LiveProbeController _probe = LiveProbeController();
+  final LiveEpgController _epg = LiveEpgController();
   final GlobalKey _playerKey = GlobalKey();
   final Set<int> _failedStreams = {};
 
@@ -48,6 +50,7 @@ class _LivePlayPageState extends State<LivePlayPage> {
     super.initState();
     _feed.addListener(_onStateChanged);
     _probe.addListener(_onStateChanged);
+    _epg.addListener(_onStateChanged);
     SourceGuard.onReconnect(_onReconnect);
     _loadInitial();
   }
@@ -60,6 +63,8 @@ class _LivePlayPageState extends State<LivePlayPage> {
     _feed.dispose();
     _probe.removeListener(_onStateChanged);
     _probe.dispose();
+    _epg.removeListener(_onStateChanged);
+    _epg.dispose();
     SourceGuard.offReconnect(_onReconnect);
     if (_isFullscreen) {
       AppOrientation.setFullscreen(false, context: context);
@@ -85,10 +90,12 @@ class _LivePlayPageState extends State<LivePlayPage> {
     _activeChannel = null;
     _lastTrackedKey = '';
     _probe.resetForChannel();
+    _epg.reset();
     _feed.refresh(onApplied: _syncActiveChannelFromPayload);
   }
 
   void _syncActiveChannelFromPayload(LiveChannelsPage data, bool append) {
+    _epg.loadNowForKeys(_feed.channels.map((e) => e.key).toList());
     if (append) return;
     final current = _activeChannel;
     final matched = current == null
@@ -146,6 +153,7 @@ class _LivePlayPageState extends State<LivePlayPage> {
     _activeChannel = ch;
     _streamIndex = 0;
     _reloadToken++;
+    _epg.loadPrograms(ch.key, force: true);
     if (_probe.preferEnabled && ch.streams.length > 1) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _activeChannel?.key == ch.key) {
@@ -367,6 +375,8 @@ class _LivePlayPageState extends State<LivePlayPage> {
 
     final controlPanel = LiveControlPanel(
       channel: _activeChannel,
+      epgNow: _activeChannel == null ? null : _epg.nowOf(_activeChannel!.key),
+      epg: _epg,
       streamIndex: _streamIndex,
       preferEnabled: _probe.preferEnabled,
       isProbing: _probe.isProbing,
@@ -409,6 +419,7 @@ class _LivePlayPageState extends State<LivePlayPage> {
       activeGroup: _feed.activeGroup,
       channels: _feed.channels,
       activeChannelKey: _activeChannel?.key ?? '',
+      epgNowMap: _epg.nowMap,
       searchController: _searchController,
       totalChannels: _feed.totalChannels,
       filteredTotal: _feed.filteredTotal,
@@ -422,11 +433,26 @@ class _LivePlayPageState extends State<LivePlayPage> {
       onKeywordChange: _onKeywordChange,
       onSelectChannel: _selectChannel,
       onRefresh: _handleRefresh,
+      onLocateActive: _activeChannel == null
+          ? null
+          : () {
+              final ch = _activeChannel!;
+              _feed
+                  .ensureChannelLoaded(
+                    targetKey: ch.key,
+                    group: _feed.activeGroup,
+                    keyword: _feed.debouncedKeyword,
+                  )
+                  .then((_) {
+                    if (mounted) setState(() => _channelFocusToken++);
+                  });
+            },
       onLoadMore: () => _feed.loadPage(
         _feed.page + 1,
         append: true,
         group: _feed.activeGroup,
         keyword: _feed.debouncedKeyword,
+        onApplied: _syncActiveChannelFromPayload,
       ),
     );
 

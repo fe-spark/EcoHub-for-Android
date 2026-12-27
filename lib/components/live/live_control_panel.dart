@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import '../../common/app_theme.dart';
 import '../../models/live_models.dart';
 import '../../services/play_source_probe.dart';
+import 'live_epg_controller.dart';
+import 'live_epg_sheet.dart';
 
 /// 频道台标（加载失败或空地址回退为频道首字占位）
 class LiveChannelLogo extends StatelessWidget {
@@ -15,20 +17,21 @@ class LiveChannelLogo extends StatelessWidget {
     super.key,
     required this.name,
     required this.logoUrl,
-    this.size = 36,
+    this.size = 38,
   });
 
   @override
   Widget build(BuildContext context) {
     final trimmed = name.trim();
     final initial = trimmed.isNotEmpty ? trimmed.characters.first.toUpperCase() : 'T';
+    final radius = BorderRadius.circular(10);
     final fallback = Container(
       width: size,
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: AppTheme.accentSoft,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: radius,
       ),
       child: Text(
         initial,
@@ -41,12 +44,16 @@ class LiveChannelLogo extends StatelessWidget {
     );
     if (logoUrl.trim().isEmpty) return fallback;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: radius,
       child: Container(
         width: size,
         height: size,
-        color: const Color(0xFF1F2230),
-        padding: const EdgeInsets.all(2),
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: AppTheme.bgChip,
+          borderRadius: radius,
+          border: Border.all(color: AppTheme.border, width: 0.5),
+        ),
         child: CachedNetworkImage(
           imageUrl: logoUrl,
           fit: BoxFit.contain,
@@ -58,9 +65,11 @@ class LiveChannelLogo extends StatelessWidget {
   }
 }
 
-/// 直播当前频道与多线路控制面板
+/// 直播当前频道与线路控制面板（固定行高布局，节目单走底部抽屉，切换频道零跳动）
 class LiveControlPanel extends StatelessWidget {
   final LiveChannelItem? channel;
+  final LiveEpgNow? epgNow;
+  final LiveEpgController? epg;
   final int streamIndex;
   final bool preferEnabled;
   final bool isProbing;
@@ -81,6 +90,8 @@ class LiveControlPanel extends StatelessWidget {
   const LiveControlPanel({
     super.key,
     required this.channel,
+    this.epgNow,
+    this.epg,
     required this.streamIndex,
     required this.preferEnabled,
     required this.isProbing,
@@ -126,6 +137,9 @@ class LiveControlPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final ch = channel;
     if (ch == null) return const SizedBox.shrink();
+    final hasMultiStream = ch.streams.length > 1;
+    final currentProg = epgNow?.current;
+    final progress = (epgNow?.progress ?? 0).clamp(0.0, 1.0);
 
     return Container(
       width: double.infinity,
@@ -142,50 +156,139 @@ class LiveControlPanel extends StatelessWidget {
         children: [
           Row(
             children: [
-              LiveChannelLogo(name: ch.name, logoUrl: ch.logo, size: 34),
-              const SizedBox(width: 10),
+              LiveChannelLogo(name: ch.name, logoUrl: ch.logo, size: 38),
+              const SizedBox(width: 11),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      ch.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.textPrimary,
+                    SizedBox(
+                      height: 21,
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: const BoxDecoration(
+                              color: AppTheme.accent,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              ch.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                          ),
+                          if (ch.groupName.isNotEmpty) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: AppTheme.bgChip,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                ch.groupName,
+                                maxLines: 1,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${ch.groupName.isNotEmpty ? ch.groupName : '直播'} · 线路 ${streamIndex + 1}/${ch.streams.isEmpty ? 1 : ch.streams.length}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11.5, color: AppTheme.textMuted),
+                    const SizedBox(height: 3),
+                    // 固定 16px 高度副标题行：EPG 异步到达/清空不引起跳动
+                    SizedBox(
+                      height: 16,
+                      child: currentProg != null && currentProg.title.isNotEmpty
+                          ? Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    currentProg.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppTheme.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                SizedBox(
+                                  width: 44,
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(2),
+                                    child: LinearProgressIndicator(
+                                      value: progress,
+                                      minHeight: 2.5,
+                                      backgroundColor: AppTheme.bgChip,
+                                      valueColor: const AlwaysStoppedAnimation<Color>(AppTheme.accent),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                hasMultiStream ? '线路 ${streamIndex + 1}/${ch.streams.length}' : '直播中',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11.5, color: AppTheme.textMuted),
+                              ),
+                            ),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(width: 6),
+              if (epg != null) ...[
+                _IconAction(
+                  icon: Icons.event_note_rounded,
+                  tooltip: '节目单',
+                  onTap: () => showLiveEpgSheet(
+                    context: context,
+                    channel: ch,
+                    epg: epg!,
+                  ),
+                ),
+                const SizedBox(width: 2),
+              ],
               _IconAction(
                 icon: Icons.skip_previous_rounded,
                 tooltip: '上一台',
                 enabled: canPrev,
                 onTap: onPrev,
               ),
+              const SizedBox(width: 2),
               _IconAction(
                 icon: Icons.skip_next_rounded,
                 tooltip: '下一台',
                 enabled: canNext,
                 onTap: onNext,
               ),
+              const SizedBox(width: 2),
               _IconAction(
                 icon: Icons.refresh_rounded,
                 tooltip: '重连',
                 onTap: onReconnect,
               ),
+              const SizedBox(width: 2),
               _IconAction(
                 icon: Icons.cast_rounded,
                 tooltip: '投屏',
@@ -194,66 +297,65 @@ class LiveControlPanel extends StatelessWidget {
               ),
             ],
           ),
-          if (ch.streams.length > 1) ...[
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                const Text(
-                  '线路切换',
-                  style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
-                ),
-                const Spacer(),
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => onTogglePrefer(!preferEnabled),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        preferEnabled ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
-                        size: 15,
-                        color: preferEnabled ? AppTheme.accent : AppTheme.textMuted,
+          if (hasMultiStream) ...[
+            const SizedBox(height: 9),
+            SizedBox(
+              height: 30,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (var i = 0; i < ch.streams.length; i++) ...[
+                            if (i > 0) const SizedBox(width: 7),
+                            _buildStreamChip(i, ch.streams[i]),
+                          ],
+                        ],
                       ),
-                      const SizedBox(width: 4),
-                      Text(
-                        '自动优选',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: preferEnabled ? AppTheme.accent : AppTheme.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: isProbing ? null : onManualProbe,
-                  child: Text(
-                    isProbing ? '测速中...' : '重新测速',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: isProbing ? AppTheme.textMuted : AppTheme.textSecondary,
                     ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            SizedBox(
-              width: double.infinity,
-              height: 30,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (var i = 0; i < ch.streams.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 8),
-                      _buildStreamChip(i, ch.streams[i]),
-                    ],
-                  ],
-                ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onTogglePrefer(!preferEnabled),
+                    child: SizedBox(
+                      height: 30,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            preferEnabled ? Icons.bolt_rounded : Icons.bolt_outlined,
+                            size: 14,
+                            color: preferEnabled ? AppTheme.accent : AppTheme.textMuted,
+                          ),
+                          Text(
+                            '优选',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: preferEnabled ? AppTheme.accent : AppTheme.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: isProbing ? null : onManualProbe,
+                    child: SizedBox(
+                      height: 30,
+                      child: Icon(
+                        Icons.speed_rounded,
+                        size: 15,
+                        color: isProbing ? AppTheme.textMuted : AppTheme.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -265,43 +367,44 @@ class LiveControlPanel extends StatelessWidget {
   Widget _buildStreamChip(int idx, LiveStreamItem stream) {
     final active = idx == streamIndex;
     final probeText = _probeText(idx);
+    final probeColor = _probeColor(idx);
     final isBest = bestIndex == idx && probeByIndex[idx]?.status == ProbeStatus.ok;
-    final label = stream.sourceName.isNotEmpty ? '线路 ${idx + 1} · ${stream.sourceName}' : '线路 ${idx + 1}';
+    final label = stream.sourceName.isNotEmpty
+        ? '线路 ${idx + 1} · ${stream.sourceName}'
+        : '线路 ${idx + 1}';
 
     return GestureDetector(
       onTap: () => onSelectStream(idx),
       child: Container(
-        height: 30,
+        height: 28,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: active ? AppTheme.accentSoft : AppTheme.bgCard,
-          borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-          border: Border.all(
-            color: active ? AppTheme.accent : (isBest ? const Color(0x6652C41A) : AppTheme.border),
-            width: 0.8,
-          ),
+          borderRadius: BorderRadius.circular(8),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (isBest || probeText.isNotEmpty) ...[
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(color: probeColor, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 5),
+            ],
             Text(
               label,
               style: TextStyle(
                 fontSize: 11.5,
-                fontWeight: active ? FontWeight.bold : FontWeight.w500,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                 color: active ? AppTheme.accent : AppTheme.textPrimary,
               ),
             ),
             if (probeText.isNotEmpty) ...[
               const SizedBox(width: 5),
-              Text(
-                probeText,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  color: _probeColor(idx),
-                ),
-              ),
+              Text(probeText, style: TextStyle(fontSize: 10.5, color: probeColor)),
             ],
           ],
         ),
@@ -327,16 +430,27 @@ class _IconAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = !enabled
-        ? AppTheme.textMuted.withValues(alpha: 0.35)
-        : (active ? AppTheme.accent : AppTheme.textSecondary);
-    return IconButton(
-      onPressed: enabled ? onTap : null,
-      icon: Icon(icon, size: 20, color: color),
-      tooltip: tooltip,
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-      visualDensity: VisualDensity.compact,
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: active ? AppTheme.accentSoft : AppTheme.bgChip,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: enabled ? onTap : null,
+          child: SizedBox(
+            width: 30,
+            height: 30,
+            child: Icon(
+              icon,
+              size: 16,
+              color: !enabled
+                  ? AppTheme.textMuted.withValues(alpha: 0.4)
+                  : (active ? AppTheme.accent : AppTheme.textSecondary),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
