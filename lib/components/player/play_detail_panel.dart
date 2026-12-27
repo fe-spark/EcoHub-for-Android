@@ -28,6 +28,7 @@ class PlayDetailPanel extends StatefulWidget {
   final void Function(String sourceId, int index)? onSelectEpisode;
   final bool isSplit;
   final double rightInset;
+  final double bottomInset;
   final bool canDanmaku;
   final bool danmakuEnabled;
   final DanmakuStatus? danmakuStatus;
@@ -65,6 +66,7 @@ class PlayDetailPanel extends StatefulWidget {
     this.onSelectEpisode,
     this.isSplit = false,
     this.rightInset = 0,
+    this.bottomInset = 0,
     this.canDanmaku = false,
     this.danmakuEnabled = true,
     this.danmakuStatus,
@@ -428,7 +430,7 @@ class _PlayDetailPanelState extends State<PlayDetailPanel> {
     }
 
     return ListView(
-      padding: EdgeInsets.only(bottom: max(20.0, MediaQuery.paddingOf(context).bottom + 12.0)),
+      padding: EdgeInsets.only(bottom: max(16.0, widget.bottomInset + 8.0)),
       children: [
         FilmDetailHeader(
           filmId: widget.filmId,

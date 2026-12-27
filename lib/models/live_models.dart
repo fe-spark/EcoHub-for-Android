@@ -1,13 +1,9 @@
 /// 单个直播流线路
 class LiveStreamItem {
-  final int sourceId;
-  final String sourceName;
   final String url;
   final bool isM3u8;
 
   const LiveStreamItem({
-    this.sourceId = 0,
-    this.sourceName = '',
     required this.url,
     this.isM3u8 = false,
   });
@@ -19,8 +15,6 @@ class LiveStreamItem {
         ? isM3u8Raw
         : rawUrl.toLowerCase().contains('.m3u8');
     return LiveStreamItem(
-      sourceId: int.tryParse('${json['sourceId'] ?? 0}') ?? 0,
-      sourceName: '${json['sourceName'] ?? ''}'.trim(),
       url: rawUrl,
       isM3u8: isM3u8,
     );
@@ -34,6 +28,7 @@ class LiveChannelItem {
   final String name;
   final String logo;
   final String tvgId;
+  final String tvgName;
   final List<LiveStreamItem> streams;
 
   const LiveChannelItem({
@@ -42,6 +37,7 @@ class LiveChannelItem {
     required this.name,
     this.logo = '',
     this.tvgId = '',
+    this.tvgName = '',
     this.streams = const [],
   });
 
@@ -64,6 +60,7 @@ class LiveChannelItem {
       name: '${json['name'] ?? ''}'.trim(),
       logo: '${json['logo'] ?? ''}'.trim(),
       tvgId: '${json['tvgId'] ?? ''}'.trim(),
+      tvgName: '${json['tvgName'] ?? ''}'.trim(),
       streams: streams,
     );
   }
@@ -103,7 +100,7 @@ class LiveChannelsPage {
     this.total = 0,
     this.totalChannels = 0,
     this.page = 1,
-    this.pageSize = 200,
+    this.pageSize = 2000,
     this.hasMore = false,
   });
 
@@ -140,8 +137,66 @@ class LiveChannelsPage {
       total: totalRaw is num ? totalRaw.toInt() : channels.length,
       totalChannels: totalChannelsRaw is num ? totalChannelsRaw.toInt() : channels.length,
       page: int.tryParse('${map['page'] ?? 1}') ?? 1,
-      pageSize: int.tryParse('${map['pageSize'] ?? 200}') ?? 200,
+      pageSize: int.tryParse('${map['pageSize'] ?? 2000}') ?? 2000,
       hasMore: map['hasMore'] == true,
     );
   }
+}
+
+/// 单个 EPG 节目项
+class LiveEpgProgram {
+  final int start;
+  final int end;
+  final String title;
+  final String desc;
+
+  const LiveEpgProgram({
+    this.start = 0,
+    this.end = 0,
+    this.title = '',
+    this.desc = '',
+  });
+
+  factory LiveEpgProgram.fromJson(Map<String, dynamic> json) {
+    return LiveEpgProgram(
+      start: int.tryParse('${json['start'] ?? 0}') ?? 0,
+      end: int.tryParse('${json['end'] ?? 0}') ?? 0,
+      title: '${json['title'] ?? ''}'.trim(),
+      desc: '${json['desc'] ?? ''}'.trim(),
+    );
+  }
+}
+
+/// 频道当前及下一档 EPG 节目
+class LiveEpgNow {
+  final LiveEpgProgram? current;
+  final LiveEpgProgram? next;
+  final double progress;
+
+  const LiveEpgNow({
+    this.current,
+    this.next,
+    this.progress = 0,
+  });
+
+  factory LiveEpgNow.fromJson(Map<String, dynamic> json) {
+    final rawCurrent = json['current'];
+    final rawNext = json['next'];
+    final rawProgress = json['progress'];
+    final prog = rawProgress is num ? rawProgress.toDouble() : double.tryParse('$rawProgress') ?? 0.0;
+    return LiveEpgNow(
+      current: rawCurrent is Map ? LiveEpgProgram.fromJson(Map<String, dynamic>.from(rawCurrent)) : null,
+      next: rawNext is Map ? LiveEpgProgram.fromJson(Map<String, dynamic>.from(rawNext)) : null,
+      progress: prog.clamp(0.0, 1.0),
+    );
+  }
+}
+
+/// 格式化 Unix 秒时间戳为 HH:mm
+String formatEpgTime(int epochSec) {
+  if (epochSec <= 0) return '--:--';
+  final dt = DateTime.fromMillisecondsSinceEpoch(epochSec * 1000).toLocal();
+  final hh = dt.hour.toString().padLeft(2, '0');
+  final mm = dt.minute.toString().padLeft(2, '0');
+  return '$hh:$mm';
 }

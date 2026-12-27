@@ -463,7 +463,6 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
     bool edgeHud = false,
   }) {
     final viewPadding = MediaQuery.viewPaddingOf(context);
-    final useInset = isFull || edgeHud;
     return VideoPlayerWidget(
       key: _videoKey,
       videoUrl: _playUrl,
@@ -485,9 +484,10 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
       showBack: true,
       isFull: isFull,
       edgeHud: edgeHud,
-      topInset: useInset ? math.max(viewPadding.top, AppTheme.safeEdge) : 0.0,
+      // 非全屏横屏时 top/left/right 安全区由 LivePlayBody 外层容器统一避让，避免视频穿入灵动岛或按钮双倍缩进
+      topInset: isFull ? math.max(viewPadding.top, AppTheme.safeEdge) : 0.0,
       bottomInset: isFull ? math.max(viewPadding.bottom, AppTheme.safeEdge) : (edgeHud ? viewPadding.bottom : 0.0),
-      leftInset: useInset ? math.max(viewPadding.left, AppTheme.safeEdge) : 0.0,
+      leftInset: isFull ? math.max(viewPadding.left, AppTheme.safeEdge) : 0.0,
       rightInset: isFull ? math.max(viewPadding.right, AppTheme.safeEdge) : 0.0,
       hasPrev: _hasPrev(),
       hasNext: _hasNext(),

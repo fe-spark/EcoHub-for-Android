@@ -11,6 +11,8 @@ enum ApiEndpoint {
   statsView,
   danmaku,
   liveChannels,
+  liveEpgNow,
+  liveEpg,
 }
 
 /// 服务端接口路径映射
@@ -44,6 +46,10 @@ class ServerCompat {
         return '/film/danmaku';
       case ApiEndpoint.liveChannels:
         return '/live/channels';
+      case ApiEndpoint.liveEpgNow:
+        return '/live/epg/now';
+      case ApiEndpoint.liveEpg:
+        return '/live/epg';
     }
   }
 }

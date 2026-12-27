@@ -12,6 +12,8 @@ class FilmApi {
   static Future<BasicConfig>? _configFuture;
   static final List<ConfigListener> _configListeners = [];
 
+  static BasicConfig? get currentSiteConfig => _siteConfig;
+
   static void onConfigChange(ConfigListener listener) {
     if (!_configListeners.contains(listener)) {
       _configListeners.add(listener);
@@ -69,6 +71,7 @@ class FilmApi {
       state: false,
       hint: resolvedHint,
       privateAccess: prev?.privateAccess ?? false,
+      liveEnabled: prev?.liveEnabled ?? true,
     );
     for (final l in List<ConfigListener>.from(_configListeners)) {
       l(config);

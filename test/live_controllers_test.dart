@@ -8,8 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   const streams = [
-    LiveStreamItem(sourceId: 1, sourceName: '主线', url: 'https://a.test/1.m3u8', isM3u8: true),
-    LiveStreamItem(sourceId: 2, sourceName: '备线', url: 'https://b.test/2.m3u8', isM3u8: true),
+    LiveStreamItem(url: 'https://a.test/1.m3u8', isM3u8: true),
+    LiveStreamItem(url: 'https://b.test/2.m3u8', isM3u8: true),
   ];
 
   test('LiveProbeController skips auto-select after manualLock', () async {

@@ -23,6 +23,7 @@ class BasicConfig {
   final bool state;
   final String hint;
   final bool privateAccess;
+  final bool liveEnabled;
   final bool tipEnabled;
   final String tipTitle;
   final String tipMessage;
@@ -45,6 +46,7 @@ class BasicConfig {
     this.state = true,
     this.hint = '',
     this.privateAccess = false,
+    this.liveEnabled = true,
     this.tipEnabled = false,
     this.tipTitle = '赞赏支持',
     this.tipMessage = '',

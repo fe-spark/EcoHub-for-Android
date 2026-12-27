@@ -7,6 +7,7 @@ import '../common/app_theme.dart';
 import '../components/empty_state.dart';
 import '../components/live/live_channel_panel.dart';
 import '../components/live/live_control_panel.dart';
+import '../components/live/live_epg_controller.dart';
 import '../components/live/live_feed_controller.dart';
 import '../components/live/live_probe_controller.dart';
 import '../components/live/live_stream_switch.dart';
@@ -16,6 +17,7 @@ import '../components/player/video_player_widget.dart';
 import '../models/live_models.dart';
 import '../utils/app_orientation.dart';
 import '../utils/app_toast.dart';
+import '../utils/cutout_insets.dart';
 import '../utils/source_guard.dart';
 
 /// 电视直播二级播放页（进入即加载频道并起播；退出即销毁播放器与测速任务）
@@ -30,6 +32,7 @@ class _LivePlayPageState extends State<LivePlayPage> {
   final TextEditingController _searchController = TextEditingController();
   final LiveFeedController _feed = LiveFeedController();
   final LiveProbeController _probe = LiveProbeController();
+  final LiveEpgController _epg = LiveEpgController();
   final GlobalKey _playerKey = GlobalKey();
   final Set<int> _failedStreams = {};
 
@@ -48,6 +51,7 @@ class _LivePlayPageState extends State<LivePlayPage> {
     super.initState();
     _feed.addListener(_onStateChanged);
     _probe.addListener(_onStateChanged);
+    _epg.addListener(_onStateChanged);
     SourceGuard.onReconnect(_onReconnect);
     _loadInitial();
   }
@@ -60,6 +64,8 @@ class _LivePlayPageState extends State<LivePlayPage> {
     _feed.dispose();
     _probe.removeListener(_onStateChanged);
     _probe.dispose();
+    _epg.removeListener(_onStateChanged);
+    _epg.dispose();
     SourceGuard.offReconnect(_onReconnect);
     if (_isFullscreen) {
       AppOrientation.setFullscreen(false, context: context);
@@ -85,10 +91,12 @@ class _LivePlayPageState extends State<LivePlayPage> {
     _activeChannel = null;
     _lastTrackedKey = '';
     _probe.resetForChannel();
+    _epg.reset();
     _feed.refresh(onApplied: _syncActiveChannelFromPayload);
   }
 
   void _syncActiveChannelFromPayload(LiveChannelsPage data, bool append) {
+    _epg.loadNowForKeys(_feed.channels.map((e) => e.key).toList());
     if (append) return;
     final current = _activeChannel;
     final matched = current == null
@@ -146,6 +154,7 @@ class _LivePlayPageState extends State<LivePlayPage> {
     _activeChannel = ch;
     _streamIndex = 0;
     _reloadToken++;
+    _epg.loadPrograms(ch.key, force: true);
     if (_probe.preferEnabled && ch.streams.length > 1) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _activeChannel?.key == ch.key) {
@@ -167,17 +176,83 @@ class _LivePlayPageState extends State<LivePlayPage> {
 
   void _prevChannel() {
     final idx = _activeListIndex;
-    if (idx > 0) _selectChannel(_feed.channels[idx - 1]);
+    if (idx <= 0) return;
+    final target = _feed.channels[idx - 1];
+    setState(() {
+      if (_activeChannel?.key != target.key) {
+        _selectChannelInternal(target);
+      }
+      _channelFocusToken++;
+    });
   }
 
   void _nextChannel() {
     if (_feed.channels.isEmpty) return;
     final idx = _activeListIndex;
-    if (idx < 0) {
-      _selectChannel(_feed.channels.first);
-    } else if (idx < _feed.channels.length - 1) {
-      _selectChannel(_feed.channels[idx + 1]);
+    final LiveChannelItem? target = idx < 0
+        ? _feed.channels.first
+        : (idx < _feed.channels.length - 1 ? _feed.channels[idx + 1] : null);
+    if (target == null) return;
+    setState(() {
+      if (_activeChannel?.key != target.key) {
+        _selectChannelInternal(target);
+      }
+      _channelFocusToken++;
+    });
+  }
+
+  void _locateActiveChannel() {
+    final ch = _activeChannel;
+    if (ch == null) return;
+    final targetGroup = (_feed.activeGroup == LiveFeedController.allGroupKey || _feed.activeGroup == ch.groupName)
+        ? _feed.activeGroup
+        : (ch.groupName.isNotEmpty ? ch.groupName : LiveFeedController.allGroupKey);
+    final kw = _feed.debouncedKeyword.trim().toLowerCase();
+    final matchesKw = kw.isEmpty ||
+        ch.name.toLowerCase().contains(kw) ||
+        ch.groupName.toLowerCase().contains(kw);
+    final targetKw = matchesKw ? _feed.debouncedKeyword : '';
+    final needReload = targetGroup != _feed.activeGroup || targetKw != _feed.debouncedKeyword;
+
+    if (!needReload) {
+      _feed
+          .ensureChannelLoaded(
+            targetKey: ch.key,
+            group: targetGroup,
+            keyword: targetKw,
+          )
+          .then((_) {
+            if (mounted) setState(() => _channelFocusToken++);
+          });
+      return;
     }
+
+    if (targetKw.isEmpty && _searchController.text.isNotEmpty) {
+      _debounceTimer?.cancel();
+      _searchController.clear();
+      _feed.setDebouncedKeyword('');
+    }
+    _feed.setActiveGroup(targetGroup);
+    _feed
+        .loadPage(
+          1,
+          append: false,
+          group: targetGroup,
+          keyword: targetKw,
+          onApplied: _syncActiveChannelFromPayload,
+        )
+        .then((ok) {
+          if (!mounted || !ok || _activeChannel == null) return;
+          _feed
+              .ensureChannelLoaded(
+                targetKey: _activeChannel!.key,
+                group: targetGroup,
+                keyword: targetKw,
+              )
+              .then((_) {
+                if (mounted) setState(() => _channelFocusToken++);
+              });
+        });
   }
 
   void _selectGroup(String group) {
@@ -251,11 +326,16 @@ class _LivePlayPageState extends State<LivePlayPage> {
 
   Future<void> _handleRefresh() => _feed.refresh(onApplied: _syncActiveChannelFromPayload);
 
-  Widget _buildStateScaffold(double topInset, Widget body) {
+  Widget _buildStateScaffold(EdgeInsets viewPadding, Widget body) {
     return Scaffold(
       backgroundColor: AppTheme.bg,
       body: Padding(
-        padding: EdgeInsets.only(top: topInset),
+        padding: EdgeInsets.only(
+          top: viewPadding.top,
+          left: viewPadding.left,
+          right: viewPadding.right,
+          bottom: viewPadding.bottom,
+        ),
         child: Column(
           children: [
             SizedBox(
@@ -327,15 +407,25 @@ class _LivePlayPageState extends State<LivePlayPage> {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: CutoutInsets.instance,
+      builder: (context, _) => _buildPage(context),
+    );
+  }
+
+  Widget _buildPage(BuildContext context) {
     final media = MediaQuery.of(context);
-    final viewPadding = media.viewPadding;
+    final rawViewPadding = media.viewPadding;
+    final viewPadding = _isFullscreen
+        ? rawViewPadding
+        : CutoutInsets.instance.resolve(rawViewPadding, media.size);
 
     if (_feed.loading && _feed.totalChannels == 0) {
-      return _buildStateScaffold(viewPadding.top, const LoadingView(label: '正在加载直播频道'));
+      return _buildStateScaffold(viewPadding, const LoadingView(label: '正在加载直播频道'));
     }
     if (_feed.errorText.isNotEmpty && _feed.totalChannels == 0) {
       return _buildStateScaffold(
-        viewPadding.top,
+        viewPadding,
         Center(
           child: EmptyState(
             title: '直播加载失败',
@@ -348,7 +438,7 @@ class _LivePlayPageState extends State<LivePlayPage> {
     }
     if (_feed.totalChannels == 0) {
       return _buildStateScaffold(
-        viewPadding.top,
+        viewPadding,
         Center(
           child: EmptyState(
             title: '暂无可用直播频道',
@@ -367,6 +457,8 @@ class _LivePlayPageState extends State<LivePlayPage> {
 
     final controlPanel = LiveControlPanel(
       channel: _activeChannel,
+      epgNow: _activeChannel == null ? null : _epg.nowOf(_activeChannel!.key),
+      epg: _epg,
       streamIndex: _streamIndex,
       preferEnabled: _probe.preferEnabled,
       isProbing: _probe.isProbing,
@@ -376,6 +468,9 @@ class _LivePlayPageState extends State<LivePlayPage> {
       canPrev: canPrev,
       canNext: canNext,
       isCasting: _isCasting,
+      compact: isLandscape,
+      leftInset: isLandscape ? viewPadding.left : 0,
+      bottomInset: isLandscape ? viewPadding.bottom : 0,
       onPrev: _prevChannel,
       onNext: _nextChannel,
       onReconnect: () {
@@ -409,6 +504,7 @@ class _LivePlayPageState extends State<LivePlayPage> {
       activeGroup: _feed.activeGroup,
       channels: _feed.channels,
       activeChannelKey: _activeChannel?.key ?? '',
+      epgNowMap: _epg.nowMap,
       searchController: _searchController,
       totalChannels: _feed.totalChannels,
       filteredTotal: _feed.filteredTotal,
@@ -422,11 +518,13 @@ class _LivePlayPageState extends State<LivePlayPage> {
       onKeywordChange: _onKeywordChange,
       onSelectChannel: _selectChannel,
       onRefresh: _handleRefresh,
+      onLocateActive: _activeChannel == null ? null : _locateActiveChannel,
       onLoadMore: () => _feed.loadPage(
         _feed.page + 1,
         append: true,
         group: _feed.activeGroup,
         keyword: _feed.debouncedKeyword,
+        onApplied: _syncActiveChannelFromPayload,
       ),
     );
 
@@ -445,14 +543,17 @@ class _LivePlayPageState extends State<LivePlayPage> {
                 ? Row(
                     children: [
                       Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.only(top: viewPadding.top, left: viewPadding.left, bottom: viewPadding.bottom),
-                          child: Column(
-                            children: [
-                              Expanded(child: SizedBox.expand(child: player)),
-                              controlPanel,
-                            ],
-                          ),
+                        child: Column(
+                          children: [
+                            Expanded(
+                              child: Container(
+                                color: Colors.black,
+                                padding: EdgeInsets.only(top: viewPadding.top, left: viewPadding.left),
+                                child: SizedBox.expand(child: player),
+                              ),
+                            ),
+                            controlPanel,
+                          ],
                         ),
                       ),
                       Container(
