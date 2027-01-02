@@ -203,6 +203,61 @@ void main() {
     ];
 
     expect(PlaySourcePreferController.collectTargets(sources, 0).map((t) => t.sourceId), ['s1', 's2', 's3']);
+    expect(
+      PlaySourcePreferController.collectTargets(sources, 0, prioritySourceId: 's3').map((t) => t.sourceId),
+      ['s3', 's1', 's2'],
+    );
+    expect(
+      PlaySourcePreferController.collectTargets(sources, 0, prioritySourceId: ' s2 ').map((t) => t.sourceId),
+      ['s2', 's1', 's3'],
+    );
+    expect(
+      PlaySourcePreferController.collectTargets(sources, 0, prioritySourceId: 'missing').map((t) => t.sourceId),
+      ['s1', 's2', 's3'],
+    );
     expect(PlaySourcePreferController.collectTargets(sources, 1).map((t) => t.sourceId), ['s1']);
+  });
+
+  test('PlaySourcePreferController.startProbe tests priority source first', () async {
+    final controller = PlaySourcePreferController();
+    final startedOrder = <String>[];
+    controller.addListener(() {
+      for (final id in controller.probingSourceIds) {
+        if (!startedOrder.contains(id)) {
+          startedOrder.add(id);
+        }
+      }
+    });
+
+    final sources = [
+      PlaySource(
+        id: 'slow',
+        sourceId: 'slow',
+        name: '慢线',
+        linkList: [MovieUrlInfo(episode: '第1集', link: '$baseUrl/slow/media.m3u8')],
+      ),
+      PlaySource(
+        id: 'fast',
+        sourceId: 'fast',
+        name: '快线',
+        linkList: [MovieUrlInfo(episode: '第1集', link: '$baseUrl/fast/master.m3u8')],
+      ),
+      PlaySource(
+        id: 'redir',
+        sourceId: 'redir',
+        name: '跳转线',
+        linkList: [MovieUrlInfo(episode: '第1集', link: '$baseUrl/redir/entry.m3u8')],
+      ),
+    ];
+
+    await controller.startProbe(
+      sources: sources,
+      episodeIndex: 0,
+      prioritySourceId: 'redir',
+    );
+
+    expect(startedOrder, ['redir', 'slow', 'fast']);
+    expect(controller.probeBySourceId['redir']?.status, ProbeStatus.ok);
+    controller.dispose();
   });
 }

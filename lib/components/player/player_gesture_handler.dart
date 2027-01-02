@@ -20,6 +20,7 @@ class PlayerPanState {
 class PlayerGestureHandler extends StatefulWidget {
   final Widget child;
   final Duration currentPosition;
+  final Duration Function()? getCurrentPosition;
   final Duration totalDuration;
   final bool isPlaying;
   final bool isFull;
@@ -40,6 +41,7 @@ class PlayerGestureHandler extends StatefulWidget {
     super.key,
     required this.child,
     required this.currentPosition,
+    this.getCurrentPosition,
     required this.totalDuration,
     required this.isPlaying,
     required this.isFull,
@@ -73,8 +75,9 @@ class _PlayerGestureHandlerState extends State<PlayerGestureHandler> {
 
   void _onPanStart(DragStartDetails details, BoxConstraints constraints) {
     _dragStartOffset = details.localPosition;
-    _dragStartPositionSeconds = widget.currentPosition.inSeconds.toDouble();
-    _dragTargetPosition = widget.currentPosition;
+    final curPos = widget.getCurrentPosition?.call() ?? widget.currentPosition;
+    _dragStartPositionSeconds = curPos.inSeconds.toDouble();
+    _dragTargetPosition = curPos;
     _brightness = widget.currentBrightness;
     _volume = widget.currentVolume;
     _dragMode = 1;

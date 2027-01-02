@@ -59,6 +59,38 @@ class PlayerPlaybackController extends ChangeNotifier
   Duration get currentPosition => _currentPosition;
   double get currentPositionSec => _currentPosition.inMilliseconds / 1000.0;
 
+  /// 高频进度秒数通知（供弹幕层同步时钟，不触发视频层与弹幕层 Widget 树重建）
+  final ValueNotifier<double> positionSecNotifier = ValueNotifier<double>(0.0);
+  /// 视频画面实际推进状态（独立于 2s UI 转圈防抖，停顿超过 1200ms 时暂停弹幕，避免回调抖动误停）
+  final ValueNotifier<bool> danmakuAdvancing = ValueNotifier<bool>(false);
+  Timer? _advancingTimer;
+  /// 低频结构状态版本（播放/暂停/缓冲/倍速/比例/HUD/错误等变化时递增）
+  final ValueNotifier<int> structureRevision = ValueNotifier<int>(0);
+  bool _positionOnlyUpdate = false;
+
+  void _setDanmakuAdvancing(bool advancing) {
+    _advancingTimer?.cancel();
+    _advancingTimer = null;
+    if (advancing) {
+      danmakuAdvancing.value = true;
+      _advancingTimer = Timer(const Duration(milliseconds: 1200), () {
+        _advancingTimer = null;
+        danmakuAdvancing.value = false;
+      });
+    } else {
+      danmakuAdvancing.value = false;
+    }
+  }
+
+  @override
+  void notifyListeners() {
+    positionSecNotifier.value = currentPositionSec;
+    if (!_positionOnlyUpdate) {
+      structureRevision.value++;
+    }
+    super.notifyListeners();
+  }
+
   Duration _totalDuration = Duration.zero;
   Duration get totalDuration => _totalDuration;
   double get totalDurationSec => _totalDuration.inMilliseconds / 1000.0;
@@ -135,6 +167,7 @@ class PlayerPlaybackController extends ChangeNotifier
     watcher.clearStallWatch();
     _isStalled = false;
     _lastProgressPos = null;
+    _setDanmakuAdvancing(false);
   }
 
   void _onProgressStalled(VideoPlayerController c) {
@@ -165,12 +198,14 @@ class PlayerPlaybackController extends ChangeNotifier
       watcher.clearStallWatch();
       _isStalled = false;
       _lastProgressPos = pos;
+      _setDanmakuAdvancing(false);
       return;
     }
     final advanced = _lastProgressPos == null ? pos > Duration.zero : pos != _lastProgressPos!;
     if (advanced) {
       _lastProgressPos = pos;
       _isStalled = false;
+      _setDanmakuAdvancing(true);
       watcher.armStallWatch(() => _onProgressStalled(c), active: true);
     } else if (!_isStalled) {
       watcher.armStallWatch(() => _onProgressStalled(c), active: true, reset: false);
@@ -443,6 +478,12 @@ class PlayerPlaybackController extends ChangeNotifier
     }
 
     if (playing != _isPlaying || buffering != _isBuffering || pos != _currentPosition || dur != _totalDuration || completed != _isCompleted) {
+      final wasPlaying = _isPlaying;
+      final wasBuffering = _isBuffering;
+      final wasDuration = _totalDuration;
+      final wasCompleted = _isCompleted;
+      final wasOpening = _isOpening;
+      final wasStalled = _isStalled;
       final justCompleted = completed && !_isCompleted;
       if (!playing && !buffering && !_isOpening) {
         _isPlaying = false;
@@ -462,6 +503,13 @@ class PlayerPlaybackController extends ChangeNotifier
       _updateStallWatch(c, buffering: buffering, pos: pos, dur: dur, completed: completed);
       watcher.clearSeekWatch();
 
+      final structureChanged = wasPlaying != _isPlaying ||
+          wasBuffering != _isBuffering ||
+          wasDuration != _totalDuration ||
+          wasCompleted != _isCompleted ||
+          wasOpening != _isOpening ||
+          wasStalled != _isStalled;
+
       final now = DateTime.now().millisecondsSinceEpoch;
       if (!_isLive && onProgress != null && dur.inSeconds > 0 && dragPreviewPosition == null) {
         if (completed || now - _lastPersistMs >= PlayerStallWatcher.progressPersistMs) {
@@ -469,7 +517,12 @@ class PlayerPlaybackController extends ChangeNotifier
           onProgress!(pos.inSeconds.toDouble(), dur.inSeconds.toDouble());
         }
       }
-      notifyListeners();
+      _positionOnlyUpdate = !structureChanged;
+      try {
+        notifyListeners();
+      } finally {
+        _positionOnlyUpdate = false;
+      }
       onStateChanged?.call();
       if (justCompleted) onEnded?.call();
     }
@@ -555,6 +608,7 @@ class PlayerPlaybackController extends ChangeNotifier
     _isPlaying = false;
     _isBuffering = false;
     _clearStallWatch();
+    _setDanmakuAdvancing(false);
     watcher.clearHide();
     notifyListeners();
   }
@@ -710,9 +764,14 @@ class PlayerPlaybackController extends ChangeNotifier
   @override
   void dispose() {
     _initSessionId++;
+    _advancingTimer?.cancel();
+    _advancingTimer = null;
     watcher.dispose();
     resetDeviceControl();
     _detachAndDisposeController(pauseFirst: false);
+    positionSecNotifier.dispose();
+    danmakuAdvancing.dispose();
+    structureRevision.dispose();
     super.dispose();
   }
 }

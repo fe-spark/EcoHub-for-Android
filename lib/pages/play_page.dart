@@ -138,6 +138,7 @@ class _PlayPageState extends State<PlayPage> with WidgetsBindingObserver {
     _preferController.startProbe(
       sources: _sources,
       episodeIndex: _episodeIndex,
+      prioritySourceId: _playingSourceId,
     );
   }
 

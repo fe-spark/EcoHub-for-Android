@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import '../../models/film_models.dart';
 import 'danmaku_parallax.dart';
 
 /// 在屏弹幕统计（测试与调试用）
@@ -30,8 +29,28 @@ class DanmakuLayerStats {
   });
 }
 
+/// 单个弹幕槽位的不可变视觉快照，仅在槽位分配新弹幕或透明度调整时更新
+class DanmakuSlotVisual {
+  final String text;
+  final Color color;
+  final Color shadowColor;
+  final bool border;
+  final double fontSize;
+  final double alpha;
+
+  const DanmakuSlotVisual({
+    required this.text,
+    required this.color,
+    required this.shadowColor,
+    required this.border,
+    required this.fontSize,
+    required this.alpha,
+  });
+}
+
 class ActiveDanmaku implements DanmakuParallaxTarget {
-  final TextPainter painter;
+  final int slotIndex;
+  final String text;
   final Color color;
   final bool border;
   @override
@@ -59,7 +78,8 @@ class ActiveDanmaku implements DanmakuParallaxTarget {
   double remainSec;
 
   ActiveDanmaku({
-    required this.painter,
+    required this.slotIndex,
+    required this.text,
     required this.color,
     required this.border,
     required this.mode,
@@ -94,32 +114,58 @@ class DanmakuRenderUtil {
     return val != null ? Color(val) : Colors.white;
   }
 
-  static TextPainter buildTextPainter(
-    DanmakuComment c,
-    Color color,
-    double fontSize, {
-    double alpha = 1.0,
-  }) {
-    final isDark = color.computeLuminance() < 0.18;
-    final baseShadow = isDark ? const Color(0xCCFFFFFF) : const Color(0xB3000000);
-    final shadowColor = baseShadow.withValues(alpha: baseShadow.a * alpha);
-    final textColor = color.withValues(alpha: color.a * alpha);
-    return TextPainter(
+  static Color shadowColorFor(Color color) {
+    return color.computeLuminance() < 0.18
+        ? const Color(0xCCFFFFFF)
+        : const Color(0xBF000000);
+  }
+
+  /// 快速估算文本宽度（供轨道试探前置过滤，避免轨道已满时无谓触发 TextPainter.layout）
+  static double estimateWidth(String text, double fontSize, {required bool border}) {
+    var w = 0.0;
+    for (var i = 0; i < text.length; i++) {
+      final code = text.codeUnitAt(i);
+      w += code > 255 ? fontSize * 1.05 : fontSize * 0.62;
+    }
+    final pad = border ? 6.0 : 0.0;
+    return w + 8.0 + pad * 2;
+  }
+
+  /// 仅用于进场瞬间一次性测量精确文本宽高，用完立即 dispose，不驻留到每帧绘制
+  static Size measureText(String text, double fontSize, {required bool border}) {
+    final tp = TextPainter(
       text: TextSpan(
-        text: c.text,
+        text: text,
         style: TextStyle(
           fontSize: fontSize,
-          fontWeight: c.border ? FontWeight.w800 : FontWeight.w600,
-          color: textColor,
-          shadows: [
-            Shadow(color: shadowColor, offset: const Offset(1.0, 1.0), blurRadius: 2.0),
-            Shadow(color: shadowColor, offset: const Offset(-1.0, -1.0), blurRadius: 2.0),
-          ],
+          fontWeight: border ? FontWeight.w800 : FontWeight.w600,
+          height: 1.2,
         ),
       ),
       textDirection: TextDirection.ltr,
       maxLines: 1,
     )..layout();
+    final size = Size(tp.width, tp.height);
+    tp.dispose();
+    return size;
+  }
+
+  static DanmakuSlotVisual buildVisual({
+    required String text,
+    required Color color,
+    required bool border,
+    required double fontSize,
+    required double effectiveAlpha,
+  }) {
+    final baseShadow = shadowColorFor(color);
+    return DanmakuSlotVisual(
+      text: text,
+      color: color.withValues(alpha: color.a * effectiveAlpha),
+      shadowColor: baseShadow.withValues(alpha: baseShadow.a * effectiveAlpha),
+      border: border,
+      fontSize: fontSize,
+      alpha: effectiveAlpha,
+    );
   }
 
   static DanmakuLayerStats computeStats(List<ActiveDanmaku> activeList, int pendingCount) {
@@ -143,8 +189,6 @@ class DanmakuRenderUtil {
       for (var j = i + 1; j < activeList.length; j++) {
         final b = activeList[j];
         if (a.mode != b.mode) continue;
-        // 滚动弹幕按视差层同层避让、跨层交错；固定弹幕全层避让避免叠字
-        if (a.mode == 0 && a.layer != b.layer) continue;
         final vertical = a.y < b.y + b.height && b.y < a.y + a.height;
         final horizontal = a.x < b.x + b.width && b.x < a.x + a.width;
         if (vertical && horizontal) overlap = true;
@@ -164,45 +208,96 @@ class DanmakuRenderUtil {
   }
 }
 
-class DanmakuPainter extends CustomPainter {
-  final List<ActiveDanmaku> danmakuList;
-  final int modesMask;
-  final double layerOpacity;
+/// 单个弹幕槽位组件：各自包裹独立小尺寸 RepaintBoundary 纹理缓存，
+/// 仅在分配到新弹幕时重建并光栅化一次，飞行期间只由 Flow 修改 GPU 矩阵位移
+class DanmakuSlotChip extends StatelessWidget {
+  final ValueNotifier<DanmakuSlotVisual?> notifier;
 
-  DanmakuPainter({required this.danmakuList, this.modesMask = 7, this.layerOpacity = 0.85});
+  const DanmakuSlotChip({super.key, required this.notifier});
 
   @override
-  void paint(Canvas canvas, Size size) {
-    canvas.clipRect(Offset.zero & size);
-    Paint? borderPaint;
-    Paint? fillPaint;
-    for (final item in danmakuList) {
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: ValueListenableBuilder<DanmakuSlotVisual?>(
+        valueListenable: notifier,
+        builder: (context, visual, _) {
+          if (visual == null) {
+            return const SizedBox.shrink();
+          }
+          final textWidget = Text(
+            visual.text,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.visible,
+            style: TextStyle(
+              fontSize: visual.fontSize,
+              fontWeight: visual.border ? FontWeight.w800 : FontWeight.w600,
+              color: visual.color,
+              height: 1.2,
+              shadows: [
+                Shadow(color: visual.shadowColor, offset: const Offset(1.0, 1.0)),
+              ],
+            ),
+          );
+          if (!visual.border) {
+            return textWidget;
+          }
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 1.5),
+            decoration: BoxDecoration(
+              color: Color.fromRGBO(0, 0, 0, 0.25 * visual.alpha),
+              borderRadius: BorderRadius.circular(99.0),
+              border: Border.all(
+                color: visual.color.withValues(alpha: math.min(1.0, 0.95 * visual.alpha)),
+                width: 1.2,
+              ),
+            ),
+            child: textWidget,
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// GPU 硬件矩阵位移委托：每帧仅对活跃槽位下发整像素 Matrix4 平移，
+/// 零全屏离屏 RenderPass、零每帧文字重排与字形重建
+class DanmakuFlowDelegate extends FlowDelegate {
+  final List<ActiveDanmaku> activeList;
+  final int Function() getModesMask;
+
+  DanmakuFlowDelegate({
+    required this.activeList,
+    required this.getModesMask,
+    required super.repaint,
+  });
+
+  @override
+  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) {
+    return BoxConstraints.loose(Size(double.infinity, constraints.maxHeight));
+  }
+
+  @override
+  void paintChildren(FlowPaintingContext context) {
+    if (activeList.isEmpty) return;
+    final modesMask = getModesMask();
+    final maxH = context.size.height;
+    for (var i = 0; i < activeList.length; i++) {
+      final item = activeList[i];
       if ((modesMask & (1 << item.mode)) == 0) continue;
-      if (item.y + item.height > size.height) continue;
-      if (item.border) {
-        borderPaint ??= Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2;
-        fillPaint ??= Paint();
-        fillPaint.color = Color.fromRGBO(0, 0, 0, 0.25 * layerOpacity);
-        borderPaint.color = item.color.withValues(alpha: 0.95 * layerOpacity);
-        final rect = RRect.fromRectAndRadius(
-          Rect.fromLTWH(item.x, item.y - 1.5, item.width - 2.0, item.height + 3.0),
-          Radius.circular((item.height + 3.0) / 2),
-        );
-        canvas.drawRRect(rect, fillPaint);
-        canvas.drawRRect(rect, borderPaint);
-        item.painter.paint(canvas, Offset(item.x + 6.0, item.y));
-      } else {
-        item.painter.paint(canvas, Offset(item.x, item.y));
-      }
+      if (item.y + item.height > maxH) continue;
+      context.paintChild(
+        item.slotIndex,
+        transform: Matrix4.translationValues(
+          item.x.roundToDouble(),
+          item.y.roundToDouble(),
+          0.0,
+        ),
+      );
     }
   }
 
   @override
-  bool shouldRepaint(covariant DanmakuPainter oldDelegate) =>
-      danmakuList.isNotEmpty ||
-      oldDelegate.danmakuList.isNotEmpty ||
-      modesMask != oldDelegate.modesMask ||
-      layerOpacity != oldDelegate.layerOpacity;
+  bool shouldRepaint(covariant DanmakuFlowDelegate oldDelegate) =>
+      !identical(activeList, oldDelegate.activeList);
 }

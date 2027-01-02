@@ -160,29 +160,41 @@ void main() {
     expect(wide, lessThanOrEqualTo(780));
   });
 
-  test('DanmakuParallax 提供多档错落字号、近快远慢速度、近实远虚透明度与跨层错位', () {
-    final scales = <double>{};
-    for (var i = 0; i < 60; i++) {
-      scales.add(DanmakuParallax.fontScaleForText('视差弹幕样本_$i'));
-    }
-    expect(scales.containsAll([0.88, 1.0, 1.1, 1.2]), isTrue);
+  test('单层排布下滚动弹幕按从上往下顺序严格防重叠且保留高亮层级', () {
+    final active = [
+      const DanmakuParallaxTarget(
+        mode: 0,
+        layer: 0,
+        x: 780,
+        y: 6,
+        width: 120,
+        height: 20,
+        speed: 140,
+        remainSec: 5.0,
+      ),
+    ];
+
+    final nextY = DanmakuParallax.findScrollY(
+      activeItems: active,
+      startX: 844,
+      width: 100,
+      speed: 140,
+      remainSec: 6.0,
+      height: 20,
+      minTop: 6,
+      maxBottom: 200,
+      laneGap: 20,
+    );
+    expect(nextY, isNotNull);
+    expect(nextY!, greaterThanOrEqualTo(29));
 
     expect(
-      DanmakuParallax.speedFactor(1.2),
-      greaterThan(DanmakuParallax.speedFactor(1.0)),
+      DanmakuParallax.layerRank(border: true, color: '#FFFFFF'),
+      greaterThan(DanmakuParallax.layerRank(border: false, color: '#FF6600')),
     );
     expect(
-      DanmakuParallax.speedFactor(1.0),
-      greaterThan(DanmakuParallax.speedFactor(0.88)),
-    );
-
-    expect(
-      DanmakuParallax.depthAlpha(border: false, color: '#FFFFFF', fontScale: 0.88),
-      lessThan(DanmakuParallax.depthAlpha(border: false, color: '#FFFFFF', fontScale: 1.2)),
-    );
-    expect(
-      DanmakuParallax.depthAlpha(border: false, color: '#FF6600', fontScale: 0.88),
-      greaterThan(DanmakuParallax.depthAlpha(border: false, color: '#FFFFFF', fontScale: 0.88)),
+      DanmakuParallax.layerRank(border: false, color: '#FF6600'),
+      greaterThan(DanmakuParallax.layerRank(border: false, color: '#FFFFFF')),
     );
   });
 }
