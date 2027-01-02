@@ -21,14 +21,27 @@ class PlaySourcePreferController extends ChangeNotifier {
   String get preferredSourceId => _preferredSourceId;
   String get statusText => _statusText;
 
-  /// 收集当前集数下具备有效播放链接的候选线路
-  static List<ProbeTarget> collectTargets(List<PlaySource> sources, int episodeIndex) {
+  /// 收集当前集数下具备有效播放链接的候选线路，并将指定优先线路排到首位
+  static List<ProbeTarget> collectTargets(
+    List<PlaySource> sources,
+    int episodeIndex, {
+    String? prioritySourceId,
+  }) {
     final targets = <ProbeTarget>[];
     for (final source in sources) {
       if (episodeIndex < 0 || episodeIndex >= source.linkList.length) continue;
       final link = source.linkList[episodeIndex].link.trim();
       if (link.isEmpty) continue;
       targets.add(ProbeTarget(sourceId: source.id, url: link));
+    }
+    final priorityId = prioritySourceId?.trim() ?? '';
+    if (priorityId.isNotEmpty) {
+      final priorityIdx = targets.indexWhere((t) => t.sourceId == priorityId);
+      // 将当前正在播放的源提前到测速队列首位，其余保持原顺序
+      if (priorityIdx > 0) {
+        final current = targets.removeAt(priorityIdx);
+        targets.insert(0, current);
+      }
     }
     return targets;
   }
@@ -60,9 +73,10 @@ class PlaySourcePreferController extends ChangeNotifier {
   Future<void> startProbe({
     required List<PlaySource> sources,
     required int episodeIndex,
+    String? prioritySourceId,
   }) async {
     if (_isProbing) return;
-    final targets = collectTargets(sources, episodeIndex);
+    final targets = collectTargets(sources, episodeIndex, prioritySourceId: prioritySourceId);
     final targetIds = targets.map((t) => t.sourceId).toSet();
     final initialMap = <String, SourceProbeResult>{};
     // 缺少当前集数或链接为空的线路直接标记 skipped，避免一直停留在「待测速」

@@ -60,7 +60,6 @@ class _FilmRowState extends State<FilmRow> {
     NavUtil.openPlay(
       context,
       FormatUtil.filmId(film),
-      sourceId: film.sourceId,
       sourceMid: film.sourceMid > 0 ? '${film.sourceMid}' : '',
       title: film.name,
     );

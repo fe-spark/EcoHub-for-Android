@@ -497,9 +497,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: _playback,
-      builder: (context, _) {
+    return ValueListenableBuilder<int>(
+      valueListenable: _playback.structureRevision,
+      builder: (context, _, _) {
         final pickerOpen = _castCtrl.pausedForPicker && !_castCtrl.isCasting;
         if (_pipCoord.isPipActive) {
           return Container(
@@ -522,6 +522,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
             children: [
               PlayerGestureHandler(
                 currentPosition: _playback.currentPosition,
+                getCurrentPosition: () => _playback.currentPosition,
                 totalDuration: _playback.totalDuration,
                 isPlaying: _playback.isPlaying,
                 isFull: widget.isFull,
@@ -559,8 +560,13 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                     episode: widget.episode,
                     filmTitle: widget.filmTitle.isNotEmpty ? widget.filmTitle : widget.title,
                     currentTime: _playback.currentPositionSec,
-                    isPlaying: _playback.isPlaying,
-                    isBuffering: _playback.isBuffering || _playback.isOpening,
+                    currentTimeListenable: _playback.positionSecNotifier,
+                    advancingListenable: _playback.danmakuAdvancing,
+                    isPlaying: widget.pageActive &&
+                        _playback.isPlaying &&
+                        _playback.playRequested &&
+                        !_playback.isCompleted,
+                    isBuffering: _playback.isBuffering || _playback.isOpening || _playback.isSeeking,
                     playbackSpeed: _playback.currentSpeed,
                     enabled: _danmakuEnabled,
                     reloadToken: widget.danmakuReloadToken + _innerDanmakuReloadToken,
@@ -581,7 +587,10 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                     onStopCast: () => _castCtrl.endCastByUser(),
                   ),
                 ),
-              PlayerSkinView(
+              // 仅控制条层订阅高频进度变化，避免视频画面与弹幕层随进度每秒重建
+              ListenableBuilder(
+                listenable: _playback,
+                builder: (context, _) => PlayerSkinView(
                 isFull: widget.isFull,
                 isLive: widget.isLive,
                 edgeHud: widget.edgeHud,
@@ -697,6 +706,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                 onSeekProgress: _playback.setDragPreview,
                 onSeekTo: _playback.seekTo,
                 onPip: _pipCoord.pipSupported ? _handleManualStartPip : null,
+              ),
               ),
             ],
           ),
